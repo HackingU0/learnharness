@@ -238,7 +238,8 @@ export function pluginProblemById(messages: readonly LhMessage[], problemId: str
 }
 
 /** Associate only the actual result batch belonging to this physical call occurrence.
- * Pose ACKs persist in practice, so no second annotation/stream-ledger protocol is needed.
+ * Pose ACKs persist in practice, so identity needs no second annotation/stream-ledger
+ * protocol; the host's `lhProblemPoses` mark only hides pose arguments from views.
  */
 export function pluginProblemForCall(messages: readonly LhMessage[], occurrence: PluginQuestionOccurrence): PluginProblemSnapshot | null {
   const mi = messages.findIndex(message => message.id === occurrence.messageId && message.role === "assistant");

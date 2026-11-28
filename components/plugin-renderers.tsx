@@ -8,6 +8,7 @@ import { artifactRenderers } from "@/components/artifacts";
 import { LiveToolCard } from "@/components/artifacts/live-tool-card";
 import { ToolCallCard } from "@/components/artifacts/tool-call-card";
 import { DispatchCard } from "@/components/artifacts/dispatch-card";
+import { ProblemCard } from "@/components/practice-cards";
 import { JobsContext } from "@/components/jobs-context";
 import { tr } from "@/src/core";
 
@@ -110,6 +111,11 @@ export function ToolPartRenderer({ part }: { part: LhViewPart }) {
 	// Attempts/unreadable metadata must never fall through to raw payloads or
 	// validator error text, including when the renderer is missing.
 	if (part.pluginQuestion) return <p role="status" className="text-xs text-muted-foreground">{tr("问题不可用", "Question unavailable")}</p>;
+	// Host-marked plugin practice poses render like the native pose, never
+	// their arguments: spinner + label while live, the statement once settled.
+	if (part.pluginProblemPose) return part.state === "input-streaming"
+		? <LiveToolCard part={part as ArtifactPartProps["part"]} />
+		: <ProblemCard part={part as ArtifactPartProps["part"]} />;
 	const toolName = part.type.slice("tool-".length);
 	const Builtin = Object.hasOwn(artifactRenderers, toolName) ? artifactRenderers[toolName] : undefined;
 	const reserved = Builtin || toolName === "plan_init" || (QUESTION_TOOLS as readonly string[]).includes(toolName);

@@ -59,6 +59,8 @@ export interface LhViewPart extends Record<string, unknown> {
 	/** Must be selected before any generic tool renderer; never a raw trace. */
 	pluginQuestion?: Exclude<PluginQuestionAnnotationRead, { status: "absent" }>;
 	pluginProblem?: PluginProblemSnapshot;
+	/** Host-marked plugin practice pose (`lhProblemPoses`): its arguments never render. */
+	pluginProblemPose?: boolean;
 	input?: unknown;
 	output?: unknown;
 	rawInput?: unknown;
@@ -261,6 +263,7 @@ export function projectView(messages: readonly LhMessage[], live?: LiveTurnState
 					const part = toolPartOf(block, live, streamingMessage);
 					const pluginProblem = pluginProblemForCall(messages, { messageId: m.id, contentIndex, toolCallId: block.id, toolName: block.name });
 					if (pluginProblem) { part.pluginProblem = pluginProblem; part.input = pluginProblem.input; }
+					if (Array.isArray(m.lhProblemPoses) && m.lhProblemPoses.includes(contentIndex)) part.pluginProblemPose = true;
 					if ((QUESTION_TOOLS as readonly string[]).includes(block.name)) {
 						part.sourceMessageId = m.id;
 						part.sourceContentIndex = contentIndex;

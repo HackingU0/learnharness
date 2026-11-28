@@ -170,6 +170,8 @@ const ACTIVITY_LABELS: Record<string, string> = {
 	visual: tr("正在制作图示…", "Making a visual…"),
 	pdf: tr("正在阅读 PDF…", "Reading a PDF…"),
 	plan_init: tr("正在制定学习计划…", "Drawing up the plan…"),
+	// Owner decision (docs/ml-math-plan.md §7); marked plugin poses share it.
+	problem: tr("正在出题…", "Posing a problem…"),
 	probe_done: tr("正在完成摸底评估…", "Concluding the assessment…"),
 };
 
@@ -188,7 +190,7 @@ export function streamingToolActivity(messages: UIMessage[]): string | null {
 	if (!last || last.role !== "assistant") return null;
 	for (const part of last.parts) {
 		if (isToolUIPart(part) && part.state === "input-streaming") {
-			return toolActivityLabel(part.type.slice("tool-".length));
+			return toolActivityLabel(part.pluginProblemPose === true ? "problem" : part.type.slice("tool-".length));
 		}
 	}
 	return null;
