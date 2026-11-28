@@ -149,7 +149,7 @@ test("withholds credential-named variables and the desktop capability, keeping t
   const f = await fixture(t);
   const withheld = {
     OPENAI_API_KEY: "reflected provider key", HF_TOKEN: "token", LH_DESKTOP_API_SECRET: "desktop capability",
-    LH_DESKTOP_SERVER: "1", my_password: "password", Cloud_Credentials: "credentials",
+    LH_DESKTOP_SERVER: "1", CLIENT_SECRET: "secret", my_password: "password", Cloud_Credentials: "credentials",
   };
   const kept = { LH_CODING_RUNNER_KEPT: "a SECRET value under a plain name" };
   const sentinels: Record<string, string> = { ...withheld, ...kept };
