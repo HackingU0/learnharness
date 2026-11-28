@@ -15,12 +15,12 @@ const mainFile = fileURLToPath(new URL("../electron/main.cjs", import.meta.url))
 const mainSource = readFileSync(mainFile, "utf8");
 const requireMain = createRequire(mainFile);
 
-function helperFixture(connected = true, channel = true) {
+function helperFixture(connected = true, channel = true, ports = [54321]) {
 	let allowAppReady!: () => void;
 	const appReady = new Promise<void>((resolve) => { allowAppReady = resolve; });
 	let allowReadiness!: () => void;
 	const readiness = new Promise<void>((resolve) => { allowReadiness = resolve; });
-	const state = { quits: 0, exits: [] as number[], windows: 0, readinessCalls: 0, stdinReads: 0, signal: undefined as AbortSignal | undefined, permissionsAtWindow: false };
+	const state = { quits: 0, exits: [] as number[], windows: 0, readinessCalls: 0, stdinReads: 0, signal: undefined as AbortSignal | undefined, permissionsAtWindow: false, switches: [] as string[][] };
 	const logs: string[] = [];
 	const errors: string[] = [];
 	// Match Electron 44's Windows override, not a native pipe.
@@ -32,7 +32,7 @@ function helperFixture(connected = true, channel = true) {
 	});
 	Object.defineProperty(process, "stdin", { get() { state.stdinReads++; return stdin; } });
 	const app = Object.assign(new EventEmitter(), {
-		setName() {}, commandLine: { appendSwitch() {} }, whenReady: () => appReady,
+		setName() {}, commandLine: { appendSwitch(...args: string[]) { state.switches.push(args); } }, whenReady: () => appReady,
 		quit() { state.quits++; }, exit(code: number) { state.exits.push(code); },
 	});
 	type OpenHandler = (details: { url: string }) => object;
@@ -57,10 +57,13 @@ function helperFixture(connected = true, channel = true) {
 		async loadURL(url: string) { assert.equal(url, "about:blank"); }
 	}
 	const net = {
-		createServer: () => Object.assign(new EventEmitter(), {
-			listen(_port: number, _host: string, callback: () => void) { callback(); },
-			address: () => ({ port: 54321 }), close(callback: () => void) { callback(); },
-		}),
+		createServer: () => {
+			const port = ports.length > 1 ? ports.shift()! : ports[0]!;
+			return Object.assign(new EventEmitter(), {
+				listen(_port: number, _host: string, callback: () => void) { callback(); },
+				address: () => ({ port }), close(callback: () => void) { callback(); },
+			});
+		},
 	};
 	const waitForBrowserService = (_port: number, { signal }: { signal: AbortSignal }) => {
 		state.readinessCalls++;
@@ -119,6 +122,18 @@ describe("browser-service IPC-owned lifetime", () => {
 		assert.deepEqual(helper.errors, []);
 		assert.deepEqual(helper.state.exits, []);
 		assert.equal(helper.state.stdinReads, 0);
+	});
+
+	// Owner decision 2026-11-28: Electron 44 ignores --remote-debugging-port=65535.
+	it("never hands DevTools port 65535: asks the kernel again", async () => {
+		const helper = helperFixture(true, true, [65535, 40000]);
+		helper.allowAppReady();
+		await turn(); await turn();
+		helper.allowReadiness();
+		await turn();
+		assert.deepEqual(helper.state.switches, [["remote-debugging-port", "40000"]]);
+		assert.deepEqual(helper.logs, ["BROWSER_SERVICE_CDP 40000"]);
+		helper.disconnect();
 	});
 
 	it("owns disconnect before app.whenReady resolves", async () => {

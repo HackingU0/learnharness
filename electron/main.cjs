@@ -187,7 +187,10 @@ function freePort() {
 			srv.close(() => resolve(port));
 		});
 		srv.on("error", reject);
-	});
+		// Electron 44 ignores --remote-debugging-port=65535 (DevTools binds a
+		// random port instead), so a helper handed 65535 waits on the wrong port
+		// and exits. The kernel can assign it; ask again.
+	}).then((port) => (port === 65535 ? freePort() : port));
 }
 
 /** BYOK keys: auth.json in userData, flat {VAR: value} map, 0600 —
