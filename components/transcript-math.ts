@@ -8,7 +8,8 @@ type KatexOptions = { output?: "html"; errorColor?: string; strict?: "ignore"; m
 type File = Parameters<Transformer<Root>>[1];
 type RenderKatex = (this: ThisParameterType<Plugin>, options: KatexOptions) => (tree: Root, file: File) => void;
 // @streamdown/math supplies a [rehype-katex, options] tuple. Keep its
-// parsing, error recovery and defaults, changing only the output format.
+// parsing, error recovery and defaults, changing only the output format,
+// strictness and macros.
 const [renderKatex, options] = math.rehypePlugin as [RenderKatex, KatexOptions];
 
 function hasClass(node: Element, name: string): boolean {

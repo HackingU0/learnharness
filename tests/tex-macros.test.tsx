@@ -31,11 +31,14 @@ function formulas(element: React.ReactElement): Formula[] {
 	const { document } = parseHTML(`<html><body>${markup}</body></html>`);
 	return [...document.querySelectorAll(".katex, .katex-error")].map((node: Element) => {
 		const body = node.querySelector(".katex-html") ?? node;
+		const html = body.innerHTML;
+		// Text as the reader sees it: \vphantom content is transparent.
+		for (const phantom of body.querySelectorAll('[style*="color:transparent"]')) phantom.remove();
 		return {
 			error: node.classList.contains("katex-error") || [...node.querySelectorAll("span[style]")].some((span: Element) => (span.getAttribute("style") ?? "").includes("muted-foreground")),
 			text: (body.textContent ?? "").replace(/[​\s]+/g, ""),
 			tex: node.getAttribute("data-tex"),
-			html: body.innerHTML,
+			html,
 		};
 	});
 }
@@ -109,6 +112,15 @@ describe("shared ML macros on every transcript surface", () => {
 		const authored = formulas(surfaces.message(tex`$\newcommand{\E}{\mathcal{E}}\E$`))[0]!;
 		assert.match(authored.html, /mathcal/);
 		assert.doesNotMatch(authored.html, /mathbb/);
+	});
+
+	it("lays 𝟙 out as one atom with the box of a 1, so a clipped preview or an accent cannot lose it", () => {
+		// KaTeX has no metrics for 𝟙: a bare glyph gets a zero-height box.
+		const strut = (source: string) => /katex-strut" style="([^"]*)"/.exec(formulas(surfaces.message(`$${source}$`))[0]!.html)?.[1];
+		assert.equal(strut(tex`\1`), strut("1"));
+		assert.equal(strut(tex`\hat{\mathbb{1}}`), strut(tex`\hat{1}`));
+		const script = parseHTML(`<html><body>${formulas(surfaces.message(tex`$a_\1$`))[0]!.html}</body></html>`).document.querySelector(".msupsub");
+		assert.match(script?.textContent ?? "", /\u{1D7D9}/u, "a subscript takes the whole indicator");
 	});
 
 	it("leaves builtins the table shadows (\\mathbb, \\newcommand) byte-identical", () => {

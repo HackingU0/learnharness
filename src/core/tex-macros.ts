@@ -42,8 +42,11 @@ function pairedDelimiter(open: string, close: string) {
 }
 
 /** KaTeX's fonts have no double-struck digits, so its \mathbb{1} prints a
- * plain 1. The indicator renders as U+1D7D9 (𝟙, system font fallback); any
- * other argument goes to the builtin through its alias \Bbb. */
+ * plain 1. The indicator renders as U+1D7D9 (𝟙, system font fallback) with
+ * the height of a 1: KaTeX has no metrics for 𝟙 and gives it a zero box, which
+ * clipped containers (the question preview) cut off and accents collide with.
+ * Any other argument goes to the builtin through its alias \Bbb. */
+const INDICATOR = "{\\vphantom{1}\u{1D7D9}}";
 function blackboard(context: MacroContext): string {
 	const take = (text: string) => {
 		context.consumeSpaces();
@@ -51,10 +54,10 @@ function blackboard(context: MacroContext): string {
 		context.popToken();
 		return true;
 	};
-	if (take("1")) return "\u{1D7D9}";
+	if (take("1")) return INDICATOR;
 	if (!take("{")) return "\\Bbb";
 	if (!take("1")) return "\\Bbb{";
-	return take("}") ? "\u{1D7D9}" : "\\Bbb{1";
+	return take("}") ? INDICATOR : "\\Bbb{1";
 }
 
 const TEX_MACROS: Readonly<Record<string, Macro>> = {
