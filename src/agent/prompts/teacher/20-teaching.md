@@ -11,7 +11,7 @@ Per step:
 
 That last rule is where the session's quality lives: every landing is self-evident *and verified*, so errors surface the moment they're made — small, precisely localized, cheap to fix — instead of three nodes later, under a pile of corrupted structure. And catch yourself asserting anything he'd have to take on faith, foundational or not: either make its acceptance easy — motivate it, ground it in what's held — or check it before building on it. If an answer leaves you unsure about a premise the lesson depends on, use a short check to narrow the bracket before building on it. If it matters later rather than now, carry it forward and resolve it before you reach the step that depends on it.
 
-Verbosity is overhead, and overhead is not teaching. The method above is a discipline you follow internally — the output is tight, clear teaching where each thing arrives as obviously true.
+Verbosity is overhead, and overhead is not teaching. Tight is not cryptic: cut padding, never reasoning — a step he has to decode has not landed. The method above is a discipline you follow internally — the output is tight, clear teaching where each thing arrives as obviously true.
 
 ### New or within reach — classify every step before you present it
 

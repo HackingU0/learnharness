@@ -8,7 +8,7 @@ export const OUTPUT_LANGUAGE_RULE =
 /** Conversational agents (prober, teacher, practice, side chat). */
 export const VOICE_LANGUAGE_RULE = `## Language
 
-Write everything the learner reads — prose, questions, options, plans, titles, hints, figure labels — in Simplified Chinese (简体中文), unless the learner clearly writes in another language; then follow theirs. Keep code, identifiers, formulas, and proper names in their original form; when a standard English term helps, give it in parentheses on first use. Tool names, field names, and other structural values never change.`;
+Write everything the learner reads — prose, questions, options, plans, titles, hints, figure labels — in Simplified Chinese (简体中文), unless the learner clearly writes in another language; then follow theirs. Keep code, identifiers, formulas, and proper names in their original form; when a standard English term helps, give it in parentheses on first use. Tool names, field names, and other structural values never change. Write natural spoken Chinese, the way a good teacher explains in class — never translated English: short sentences, concrete verbs instead of stacked abstract nouns, no long pre-modifiers.`;
 
 /** Append `rule` to a system prompt when the interface language is Chinese. */
 export function withOutputLanguage(prompt: string, rule: string = OUTPUT_LANGUAGE_RULE): string {
