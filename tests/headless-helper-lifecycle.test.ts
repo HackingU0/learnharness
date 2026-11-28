@@ -22,7 +22,7 @@ function deferred() {
 function lifecycleFixture() {
 	const killed: number[] = [];
 	const spawned = deferred(), heldLoad = deferred(), releaseLoad = deferred();
-	let pauseHandshake = false, failSpawns = false, connections = 0, launches = 0;
+	let pauseHandshake = false, failSpawns = false, connections = 0, disconnects = 0, launches = 0;
 	const helpers: ReturnType<typeof makeHelper>[] = [];
 	function makeHelper(id: number) {
 		let liveDocument = false, guarded = false;
@@ -61,10 +61,13 @@ function lifecycleFixture() {
 				liveDocument = false;
 			},
 		});
-		const browser = { pages: async () => {
-			if (!owner.alive) throw new Error(`dead helper ${id}: pages`);
-			return [page];
-		} } as unknown as Browser;
+		const browser = {
+			pages: async () => {
+				if (!owner.alive) throw new Error(`dead helper ${id}: pages`);
+				return [page];
+			},
+			disconnect: async () => { disconnects++; },
+		} as unknown as Browser;
 		const handshake = () => proc.stdout.emit("data", Buffer.from(`BROWSER_SERVICE_CDP ${46000 + id}\n`));
 		/** Attached guards still filtering requests (the old page "request" listener). */
 		const liveGuards = () => [...guards].filter((session) => session.listenerCount("Fetch.requestPaused") > 0).length;
@@ -94,7 +97,7 @@ function lifecycleFixture() {
 		throw new Error("no system Chrome in this fixture");
 	});
 	return {
-		helpers, killed, spawned, heldLoad, releaseLoad, connections: () => connections, launches: () => launches,
+		helpers, killed, spawned, heldLoad, releaseLoad, connections: () => connections, disconnects: () => disconnects, launches: () => launches,
 		pauseHandshake() { pauseHandshake = true; },
 		failSpawns() { failSpawns = true; },
 		releaseHandshakes() { pauseHandshake = false; for (const helper of helpers) helper.handshake(); },
@@ -106,6 +109,18 @@ function lifecycleFixture() {
 		},
 	};
 }
+
+it("each job disconnects its own connection and leaves the one helper resident", { timeout: 5_000 }, async () => {
+	const fixture = lifecycleFixture();
+	try {
+		for (const html of ["<p>one</p>", "<p>two</p>", "<p>three</p>"]) assert.equal((await realHeadless.runDemo(html, { settleMs: 0 })).ok, true);
+		// A connection left open keeps receiving every later job's page events.
+		assert.equal(fixture.connections(), 3);
+		assert.equal(fixture.disconnects(), 3);
+		assert.equal(fixture.helpers.length, 1, "disconnect, never close: no respawn");
+		assert.deepEqual(fixture.killed, []);
+	} finally { fixture.dispose(); }
+});
 
 it("a queued production demo acquires a fresh helper after the active helper cannot retire", { timeout: 5_000 }, async () => {
 	const fixture = lifecycleFixture();

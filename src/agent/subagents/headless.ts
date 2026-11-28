@@ -259,7 +259,7 @@ async function connectBrowserService(): Promise<ConnectedBrowserService | null> 
 		const version = await fetch(`http://127.0.0.1:${port}/json/version`);
 		const info = (await version.json()) as { webSocketDebuggerUrl?: string };
 		if (!info.webSocketDebuggerUrl) return null;
-		// connect ≠ launch: browser.close() below merely disconnects — the
+		// connect ≠ launch: onHelperPage disconnects after each job — the
 		// helper stays resident for the next job (IPC-owned lifetime).
 		const browser = await puppeteer.connect({
 			browserWSEndpoint: info.webSocketDebuggerUrl,
@@ -304,6 +304,14 @@ function onHelperPage<T>(
 		} finally {
 			// Drop all page state (JS heap, listeners) between jobs.
 			await page.goto("about:blank").catch(() => {});
+			// Disconnect, never close: the helper stays resident and the next job
+			// connects anew. A connection left open keeps receiving every later
+			// job's page events, so each one ran slower than the last.
+			try {
+				await helper.browser.disconnect();
+			} catch {
+				// Already gone with a killed helper.
+			}
 		}
 	};
 	const next = helperPageChain.then(run, run);
