@@ -113,13 +113,16 @@ if (process.argv.includes("--browser-service")) {
 			// Must land before app-ready for Chromium to pick it up.
 			app.commandLine.appendSwitch("remote-debugging-port", String(port));
 			await app.whenReady();
-			// Pages here run untrusted demo code. Before any page exists: no
-			// window opens (a popup escapes the page's request interception and
-			// shows on screen), and no permission is granted (Electron's default
-			// approves everything).
+			// Pages here run untrusted demo and Python code. Before any page
+			// exists: no window opens (a popup escapes the page's request
+			// interception and shows on screen), no permission is granted
+			// (Electron's default approves everything), and no download starts
+			// (a data: or blob: link never reaches the request guard, and
+			// Electron's default asks where to save with a dialog on screen).
 			app.on("web-contents-created", (_event, contents) => contents.setWindowOpenHandler(() => ({ action: "deny" })));
 			session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
 			session.defaultSession.setPermissionCheckHandler(() => false);
+			session.defaultSession.on("will-download", (event) => event.preventDefault());
 			// A hidden window keeps the app lifecycle ordinary on every
 			// platform (no window-all-closed handler is installed here).
 			const win = new BrowserWindow({ show: false });
