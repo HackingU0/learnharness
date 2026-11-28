@@ -35,7 +35,7 @@ import {
   type PluginConfig,
   type StreamdownProps,
 } from "streamdown";
-import { mdComponents } from "@/components/md-blocks";
+import { MarkdownLabelContext, mdComponents } from "@/components/md-blocks";
 import { healOverescapedCommands, repairMathForDisplay, restoreMathEscapes, transformMathDelimiters } from "@/src/core";
 import { rehypeGluePunctuation } from "@/components/md-nobreak";
 import { tr } from "@/src/core";
@@ -329,7 +329,12 @@ export const MessageBranchPage = ({
   );
 };
 
-export type MessageResponseProps = ComponentProps<typeof Streamdown>;
+export type MessageResponseProps = ComponentProps<typeof Streamdown> & {
+  /** A short label field (option row, table cell, node name, strand), not
+   * prose (owner decision): a one-line `$$…$$` stays inline, and display
+   * math gets no copy button, which could nest inside an option <button>. */
+  label?: boolean;
+};
 
 // Type-only version skew: @streamdown/code bundles shiki@3 types while
 // streamdown@2.5 expects shiki@4 types. Both work at runtime (each ships its
@@ -388,17 +393,17 @@ export const streamdownRehypePlugins = [
 ] as NonNullable<StreamdownProps["rehypePlugins"]>;
 
 export const MessageResponse = memo(
-  ({ className, children, ...props }: MessageResponseProps) => {
+  ({ className, children, label, ...props }: MessageResponseProps) => {
     // Legacy backslash delimiters are converted in a single linear scan;
     // native dollar math passes through to Streamdown unchanged, apart from
     // the column-0 `$$` fencing above. Incomplete legacy spans are left for
     // a later render when their closer arrives.
     const content =
       typeof children === "string"
-        ? transformMathDelimiters(children)
+        ? transformMathDelimiters(children, { promote: !label })
         : children;
 
-    return (
+    const response = (
       <Streamdown
         className={cn(
           // Source Sans 3 + emphasis-color tokens on every markdown surface
@@ -415,10 +420,12 @@ export const MessageResponse = memo(
         {content}
       </Streamdown>
     );
+    return label ? <MarkdownLabelContext.Provider value>{response}</MarkdownLabelContext.Provider> : response;
   },
   (prevProps, nextProps) =>
     prevProps.children === nextProps.children &&
-    nextProps.isAnimating === prevProps.isAnimating
+    nextProps.isAnimating === prevProps.isAnimating &&
+    nextProps.label === prevProps.label
 );
 
 MessageResponse.displayName = "MessageResponse";

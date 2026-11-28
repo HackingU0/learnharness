@@ -126,6 +126,15 @@ describe("collapsed question inline preview", () => {
 		assert.equal(document.querySelectorAll("h1, ul, li, table, input, button").length, 0);
 	});
 
+	it("keeps a one-line $$…$$ line inline, as before column-0 promotion (owner decision)", () => {
+		for (const [source, text] of [["$$\\int_0^1 x^2\\,dx$$\n\n这个积分等于多少？", "这个积分等于多少？"], ["计算：\n$$\\int_0^1 x^2\\,dx$$", "计算："]]) {
+			const document = preview(source!);
+			assert.deepEqual(annotations(document), [String.raw`\int_0^1 x^2\,dx`]);
+			assert.ok(document.body.textContent.includes(text!));
+			assert.equal(document.querySelector('[data-preview-cut="true"]'), null);
+		}
+	});
+
 	it("records a cut even when the first content is a block", () => {
 		for (const source of ["$$\nx=1\n$$\n\nTAIL", "```text\ncode\n```\n\nTAIL"]) {
 			const document = preview(source);

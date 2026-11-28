@@ -97,7 +97,8 @@ const previewComponents = {
 };
 
 /** A single inert line inside the dock's expand button. No block renderers,
- * media, links, copy buttons or streaming block splitting belong in a teaser. */
+ * media, links, copy buttons or streaming block splitting belong in a teaser.
+ * A one-line `$$…$$` stays inline (owner decision): the teaser stops at display math. */
 export function QuestionPreview({ children }: { children: string }) {
 	// A new question must be measured in full, independently of the old cutoff.
 	return <MeasuredQuestionPreview key={children} source={children} />;
@@ -179,7 +180,7 @@ function MeasuredQuestionPreview({ source }: { source: string }) {
 					skipHtml
 					className="lh-prose w-max min-w-0 max-w-full shrink overflow-hidden whitespace-nowrap text-[length:inherit]! leading-[inherit]! [&_.katex]:inline-block [&_.katex]:max-w-full [&_.katex]:overflow-hidden [&_.katex]:align-middle [&_.katex]:leading-[0]!"
 				>
-					{transformMathDelimiters(repairMathForDisplay(source))}
+					{transformMathDelimiters(repairMathForDisplay(source), { promote: false })}
 				</Streamdown>
 				{fit.truncated && <span data-preview-ellipsis className="shrink-0">...</span>}
 			</span>

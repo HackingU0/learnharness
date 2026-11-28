@@ -98,6 +98,13 @@ describe("math delimiter transform (pure unit)", () => {
 		assert.equal(transformMathDelimiters("text\n$$ x^2 $$ \nmore"), "text\n$$\nx^2\n$$ \nmore");
 	});
 
+	it("promote: false keeps a column-0 $$...$$ line inline; the opener and closer repairs still apply", () => {
+		// Owner decision: label surfaces and the one-line question preview opt out of the promotion.
+		assert.equal(transformMathDelimiters("So:\n\n$$\\sum x$$\n\nDone.", { promote: false }), "So:\n\n$$\\sum x$$\n\nDone.");
+		assert.equal(transformMathDelimiters("$$ x = 1\ny = 2\n$$", { promote: false }), "$$\nx = 1\ny = 2\n$$");
+		assert.equal(transformMathDelimiters("$$\nx = 1$$", { promote: false }), "$$\nx = 1\n$$");
+	});
+
 	it("keeps every other one-line $$ inline: mid-sentence, followed by prose, indented, quoted, legacy \\(", () => {
 		for (const md of ["The value $$x$$ is.", "$$x$$ is positive.", "$$a$$ and $$b$$", "- item\n  $$x$$\n- next", "> $$x$$", "`$$x$$`"]) {
 			assert.equal(transformMathDelimiters(md), md);
@@ -115,6 +122,16 @@ describe("math delimiter transform (pure unit)", () => {
 		assert.equal(transformMathDelimiters("$$\na \\\\\nb = 1 $$"), "$$\na \\\\\nb = 1 \n$$");
 		// Indented, content-opener and escaped-dollar shapes stay unsupported.
 		for (const md of ["  $$\n  x = 1$$", "$$a\nb$$", "$$\ncost \\$$"]) assert.equal(transformMathDelimiters(md), md);
+	});
+
+	it("leaves a JSON-decoded one-line $$\\nabla f$$ unpaired (owner decision: debris guard)", () => {
+		// `$$`⏎`abla f$$`: the only content line starts with w where \n+w is known.
+		// A legit `$$`⏎`u = at$$` stays unsupported too.
+		for (const md of ["$$\nabla f$$", "$$\n\nabla f$$", "$$\nu = at$$"]) assert.equal(transformMathDelimiters(md), md);
+		// The opener then reads as before the rule: it does not pair with a later line.
+		assert.equal(transformMathDelimiters("$$\nabla f$$\n\nThen\n\n$$x^2$$"), "$$\nabla f$$\n\nThen\n\n$$\nx^2\n$$");
+		// The guard covers only a one-line body; a closer after another content line still pairs.
+		assert.equal(transformMathDelimiters("$$\nabla f \\\\\nx = 1$$"), "$$\nabla f \\\\\nx = 1\n$$");
 	});
 });
 

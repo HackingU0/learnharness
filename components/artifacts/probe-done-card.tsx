@@ -72,7 +72,7 @@ export function ProbeDoneCard({ part }: { part: { input?: unknown; output?: unkn
 			<div className="divide-y">
 				{strands.map((s, i) => (
 					<div key={i} className="px-3 py-2">
-						<ToolContentResponse className="text-sm font-medium">{s.strand}</ToolContentResponse>
+						<ToolContentResponse label className="text-sm font-medium">{s.strand}</ToolContentResponse>
 						<ToolContentResponse className="mt-0.5 text-sm text-muted-foreground">{s.assessment}</ToolContentResponse>
 					</div>
 				))}

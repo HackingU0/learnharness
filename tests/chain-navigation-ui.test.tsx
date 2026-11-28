@@ -136,7 +136,9 @@ it("rich statement actions keep native Space in both viewing and picking, while 
 			onToggleCluster={() => {}} onToggleChain={() => {}} onToggleNodes={(ids, next) => toggles.push({ ids, next })}
 			onClear={() => {}} onDelete={() => {}} onClose={() => {}} />); });
 		const row = document.querySelector<HTMLElement>('[data-testid="prop-row-n1"]')!;
-		for (const selector of ['[aria-label="复制代码"]', '[aria-label="复制公式源码"]', '[data-streamdown="link"]']) {
+		// Owner decision (label surfaces): a statement cell's display math has no copy button.
+		assert.ok(row.querySelector(".katex-display") && !row.querySelector('[aria-label="复制公式源码"]'));
+		for (const selector of ['[aria-label="复制代码"]', '[data-streamdown="link"]']) {
 			const action = row.querySelector<HTMLElement>(selector)!; assert.ok(action, selector);
 			await act(async () => { action.dispatchEvent(new dom.window.Event("pointerdown", { bubbles: true })); });
 			action.focus();

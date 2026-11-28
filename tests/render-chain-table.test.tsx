@@ -350,6 +350,14 @@ describe("ChainTableBody — chain rows (chips + connectors)", () => {
 		assert.deepEqual(nodes, before, "rendering never rewrites stored fields");
 	});
 
+	it("statement cells are labels: a one-line $$…$$ stays inline, display math has no copy button (owner decision)", () => {
+		const nodes = NODES.map(n => n.id === "a" ? { ...n, statement: String.raw`$$\frac{1}{2}$$` } : n.id === "b" ? { ...n, statement: String.raw`\[\frac{1}{3}\]` } : n);
+		const { document } = parseHTML(render({ nodes, expandedClusters: new Set(["chat1"]), expandedChains: new Set(["c1"]) }));
+		const [a, b] = ["a", "b"].map(id => document.querySelector(`[data-testid="prop-row-${id}"]`)!);
+		assert.deepEqual([a!.querySelectorAll(".katex").length, a!.querySelectorAll(".katex-display").length], [1, 0]);
+		assert.deepEqual([b!.querySelectorAll(".katex-display").length, b!.querySelectorAll('[data-testid="md-copy"]').length], [1, 0]);
+	});
+
 	it("expanding a chain reveals member STATEMENTS directly — PLAIN rows, no conclusion marker (owner, round 2)", () => {
 		const html = render({
 			expandedClusters: new Set(["chat1"]),
