@@ -18,8 +18,9 @@ import { getHeadless, type HeadlessApi } from "./headless.ts";
 
 /**
  * The visual-maker sub-agent (vision §2.5): authors ONE precise SVG from a
- * brief, renders it to a PNG with the same rasterizer the transcript
- * will use, LOOKS at the
+ * brief, renders it to a PNG with resvg (native, no browser — NOT the
+ * transcript's renderer: the card shows the SVG through Chromium's <img>,
+ * so the two can differ), LOOKS at the
  * result, and iterates until correct — a direct port of the vault POC's
  * svg-maker doctrine ("the one rule that matters: verify by looking").
  *
@@ -209,11 +210,6 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 	const brief = input.brief.trim() || "(no brief)";
 	const pdf = input.pdf;
 	const maxIterations = opts.maxIterations;
-
-	const reason = headless.unavailableReason();
-	if (reason) {
-		return { svg: "", notes: `FAILED: ${reason}` };
-	}
 
 	const tools = createVisualTools({ pdf: Boolean(pdf) });
 	const toolDeclarations = Object.values(tools);
