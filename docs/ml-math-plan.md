@@ -108,7 +108,7 @@
 
 **3.2　执行器 design P**：Pyodide 跑在 helper 页面的主线程，每次调用都是新文档，和 demo 验证串行执行。
 
-- 资源投递：`request.respond`，必须带 ACAO 头和 `application/wasm`；其它请求一律拦截。
+- 资源投递：从内存直接应答请求（阶段 2 修复 puppeteer 拦截 bug 后，改用浏览器级会话上的 `Fetch.fulfillRequest`，与原先的 `request.respond` 等价），必须带 ACAO 头和 `application/wasm`；其它请求一律拦截。
 - 页面加 meta CSP。
 - 中断：
   - 任务开始前先建好 CDP session；
@@ -199,3 +199,28 @@
 - TikZ 类别保持默认关闭，你在 设置 → 核心插件 里自己打开
 - 在新分支 `ml-math-support` 上开发，每一步一个 commit，不 push
 - 定稿保存为 `docs/ml-math-plan.md`
+
+## 7. 实施中追加的决定（均经所有者批准）
+
+- **提示词**：
+  - 书写规范：金额写成 `\$`；表格里的数学不写裸 `|`；一个符号只有一个含义；回引公式用 `\tag{n}`；mermaid 标签里可以用 `$$…$$`。
+  - 新记号首次出现时，说明含义和形状。
+  - “说人话”（这一条盲测过：3 个场景全部胜出）：
+    - 语气规则加一条正面要求“plain speech”，并写明“通俗不等于粗糙”；
+    - 格式规则不再要求尽量加结构；
+    - 教学规则写明“tight is not cryptic”；
+    - 中文规则要求写自然的中文口语，不要翻译腔。
+- **阶段 1 收尾**：
+  - 选项、表格这类短标签和题目预览条，不做 `$$` 提升；
+  - 公式的复制按钮不再嵌进可点击元素里；
+  - 疑似少打反斜杠的单行 `$$\nabla…$$` 继续显示报错；
+  - 支持 `\DeclareMathOperator*` 和 `\newcommand*`；
+  - 随 bm.sty 一起附带 LaTeX Tools Bundle 源码；
+  - TikZ 指令加上 `\bm`、标签只用 ASCII、以及“画不了等高线”这几句。
+- **阶段 2 收尾**：
+  - 后台验证页不允许自己跳出 about:blank，并改用独立的浏览器配置目录；
+  - 服务器给插件练习题的出题调用打标记，网页不再显示出题调用的输入；出题中途被打断的题只显示题干；
+  - 出题时的进度文字显示“正在出题…”；
+  - 发布前的 demo 测试加一项 worker 检查。
+- **阶段 3 措辞**：`python` 工具说明、`visual` 工具说明、`visual` 子代理指令、`teacher/45-python.md`、`teacher/50-demos.md`、`practice/00-base.md` 的原文都已逐条批准。
+- **不改动**：coding-questions 的测试进程在 macOS 上仍能用 ps 看到服务器启动时的环境变量。同一用户的任何程序本来都能做到，不属于 SECURITY.md 定义的安全范围。
