@@ -5,6 +5,7 @@ import katex from "katex";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { mathFromMarkdown } from "mdast-util-math";
 import { math } from "micromark-extension-math";
+import { texMacros } from "./tex-macros.ts";
 
 export type ContentSpan =
 	| { kind: "prose"; raw: string }
@@ -159,19 +160,20 @@ export function mapMathContent(text: string, transform: (body: string, display: 
 
 const knownCommands = new Map<string, boolean>();
 /** Probe only a command name, never arbitrary content. Missing-argument errors
- * still identify a known command. No trust, macros, IO, or persistent TeX state. */
+ * still identify a known command. The renderer's shared macro table counts as
+ * known; each probe gets a fresh copy of it. No trust, IO, or persistent TeX state. */
 export function knownTexCommand(name: string): boolean {
 	if (!/^[A-Za-z]+$/.test(name)) return false;
 	const cached = knownCommands.get(name); if (cached !== undefined) return cached;
 	let known = true;
-	try { katex.renderToString("\\" + name, { throwOnError: true, trust: false, strict: false }); }
+	try { katex.renderToString("\\" + name, { throwOnError: true, trust: false, strict: false, macros: texMacros() }); }
 	catch (error) { known = !String(error).includes("Undefined control sequence: \\" + name); }
 	knownCommands.set(name, known);
 	return known;
 }
 
 export function canParseTex(body: string, display: boolean): boolean {
-	try { katex.renderToString(body, { throwOnError: true, trust: false, strict: false, displayMode: display }); return true; }
+	try { katex.renderToString(body, { throwOnError: true, trust: false, strict: false, displayMode: display, macros: texMacros() }); return true; }
 	catch { return false; }
 }
 
@@ -266,7 +268,7 @@ export function recoverDocumentLayout(text: string): string {
 	const spans = readContentSpans(text);
 	const candidates = spans.filter(span => span.kind !== "code").map(span => span.raw).join("\u0000");
 	const declared = new Set([
-		...candidates.matchAll(/\\(?:newcommand|renewcommand|providecommand)\*?\s*(?:\{\s*)?\\(n[A-Za-z]+)/g),
+		...candidates.matchAll(/\\(?:newcommand|renewcommand|providecommand|DeclareMathOperator)\*?\s*(?:\{\s*)?\\(n[A-Za-z]+)/g),
 		...candidates.matchAll(/\\(?:def|gdef|edef)\s*\\(n[A-Za-z]+)/g),
 	].map(m => m[1]!));
 	const knownN = (name: string) => declared.has(name) || knownTexCommand(name);

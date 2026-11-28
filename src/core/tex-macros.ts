@@ -1,0 +1,92 @@
+/** THE shared TeX macro table for ML/math notation (docs/ml-math-plan.md §1.1),
+ * used by transcript KaTeX, the recovery probes and diagram-label Temml.
+ * KaTeX and Temml write \gdef into the table they are given, so every render
+ * or probe takes its own copy from texMacros(); never pass a shared object. */
+
+type Token = { text: string };
+/** The part of the KaTeX/Temml macro expander that function macros use. */
+type MacroContext = {
+	future(): Token;
+	popToken(): Token;
+	consumeSpaces(): void;
+	consumeArg(delims?: string[]): { tokens: Token[] };
+	consumeArgs(count: number): Token[][];
+	isDefined(name: string): boolean;
+};
+type Macro = string | ((context: MacroContext) => string);
+
+/** Argument tokens come back in stack (reversed) order. */
+const tokenText = (tokens: Token[]) => tokens.map(token => token.text).reverse().join("").trim();
+
+/** Author wins: defining a name that already exists (a preset here, or a
+ * KaTeX builtin such as \R) redefines it; a new name is simply defined. */
+function define(context: MacroContext): string {
+	const name = tokenText(context.consumeArgs(1)[0]!);
+	// \newcommand* and \DeclareMathOperator* are not supported: keep them visible errors.
+	if (!name.startsWith("\\")) throw new Error(`Expected a command name, got "${name}"`);
+	return `${context.isDefined(name) ? "\\renewcommand" : "\\providecommand"}{${name}}`;
+}
+
+/** mathtools \DeclarePairedDelimiter: \norm{x} keeps the natural size,
+ * \norm*{x} grows with its content, \norm[\big]{x} is \bigl…\bigr. */
+function pairedDelimiter(open: string, close: string) {
+	return (context: MacroContext) => {
+		context.consumeSpaces();
+		const next = context.future().text;
+		if (next === "*") { context.popToken(); return `\\left${open}#1\\right${close}`; }
+		if (next !== "[") return `${open}#1${close}`;
+		context.popToken();
+		const size = tokenText(context.consumeArg(["]"]).tokens);
+		return /^\\[bB]igg?$/.test(size) ? `${size}l${open}#1${size}r${close}` : `${open}#1${close}`;
+	};
+}
+
+/** KaTeX's fonts have no double-struck digits, so its \mathbb{1} prints a
+ * plain 1. The indicator renders as U+1D7D9 (𝟙, system font fallback); any
+ * other argument goes to the builtin through its alias \Bbb. */
+function blackboard(context: MacroContext): string {
+	const take = (text: string) => {
+		context.consumeSpaces();
+		if (context.future().text !== text) return false;
+		context.popToken();
+		return true;
+	};
+	if (take("1")) return "\u{1D7D9}";
+	if (!take("{")) return "\\Bbb";
+	if (!take("1")) return "\\Bbb{";
+	return take("}") ? "\u{1D7D9}" : "\\Bbb{1";
+}
+
+const TEX_MACROS: Readonly<Record<string, Macro>> = {
+	"\\E": "\\mathbb{E}",
+	"\\Var": "\\operatorname{Var}",
+	"\\Cov": "\\operatorname{Cov}",
+	"\\KL": "\\operatorname{KL}",
+	"\\softmax": "\\operatorname{softmax}",
+	"\\sigmoid": "\\operatorname{sigmoid}",
+	"\\relu": "\\operatorname{ReLU}",
+	"\\diag": "\\operatorname{diag}",
+	"\\rank": "\\operatorname{rank}",
+	"\\sgn": "\\operatorname{sgn}",
+	"\\tr": "\\operatorname{tr}",
+	"\\Tr": "\\operatorname{Tr}",
+	"\\indep": "\\perp\\!\\!\\!\\perp",
+	"\\Q": "\\mathbb{Q}",
+	"\\C": "\\mathbb{C}",
+	"\\hdots": "\\dots",
+	"\\mbox": "\\text",
+	"\\norm": pairedDelimiter("\\lVert", "\\rVert"),
+	"\\abs": pairedDelimiter("\\lvert", "\\rvert"),
+	"\\newcommand": define,
+	"\\DeclareMathOperator": context => `${define(context)}{\\operatorname{#1}}`,
+	"\\label": context => { context.consumeArgs(1); return ""; },
+	"\\mathbb": blackboard,
+	"\\mathbbm": "\\mathbb",
+	"\\mathds": "\\mathbb",
+	"\\1": "\\mathbb{1}",
+};
+
+/** A fresh copy for ONE render or probe call. */
+export function texMacros(): Record<string, Macro> {
+	return { ...TEX_MACROS };
+}
