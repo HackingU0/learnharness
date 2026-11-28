@@ -15,6 +15,8 @@ import { annotationPlacementProblem } from "./annotation-svg.ts";
 import { withOutputLanguage } from "../output-language.ts";
 import { tr } from "../../core/i18n.ts";
 import { getHeadless, type HeadlessApi } from "./headless.ts";
+import { failure, type PythonRunResult } from "../python/harness.ts";
+import { truncateGrepLine } from "../tools/fs-shared.ts";
 
 /**
  * The visual-maker sub-agent (vision §2.5): authors ONE precise SVG from a
@@ -48,6 +50,12 @@ import { getHeadless, type HeadlessApi } from "./headless.ts";
  * PDF MODE: with a PDF page the maker first sees the whole page, crops the
  * figure the brief names with crop_page (re-rendered from the PDF, then
  * shown back), and annotates the crop exactly as in image mode.
+ *
+ * PYTHON (ordinary figures only): run_python runs the model's code in the
+ * helper's Pyodide sandbox (headless.runPython, svg mode). When exactly one
+ * matplotlib figure is left open, its SVG becomes the current SVG as
+ * write_svg would set it, and the same render-and-look loop follows. Image
+ * and PDF modes never offer it: their placement protocol stays strict.
  */
 
 export interface VisualMakerInput {
@@ -78,7 +86,10 @@ export interface VisualMakerOptions {
 	chatId?: string;
 }
 
-const INSTRUCTIONS = `You are a visual maker — a diagram author + renderer for precise, spatial figures. You
+/** Only where run_python is offered (ordinary figures, never annotations). */
+const RUN_PYTHON_TOOL = `- run_python({ code }) — run Python (numpy, matplotlib, sympy) in an isolated sandbox: no network, nothing kept between calls. If the code leaves exactly one matplotlib figure open, it becomes your current SVG (as if you had called write_svg); render_svg and look at it as usual. Printed output comes back as text. Use it for anything whose coordinates must be computed — function and data plots, contour maps, optimization paths — never type computed coordinates by hand. To change a computed figure, change the code and run it again; edit_svg is for one-spot touch-ups. Chinese labels render; the font is preset, so never set fonts.`;
+
+const instructions = (python: boolean) => `You are a visual maker — a diagram author + renderer for precise, spatial figures. You
 receive a brief describing ONE idea that needs exact placement (coordinate geometry, number lines,
 vectors, function plots, physical layouts — things auto-layout diagrams cannot express), and you return
 ONE clean, correct SVG. You never see the lesson; the brief is everything you know.
@@ -88,13 +99,13 @@ composition, and above everything CORRECTNESS: the picture must not assert anyth
 mark on the wrong corner, a vector pointing the wrong way, a point plotted at the wrong coordinate is a
 failure even if it renders cleanly.
 
-Your three tools:
+Your tools:
 - write_svg({ svg }) — write the complete <svg>…</svg> source (overwrites the previous version).
 - edit_svg({ old_text, new_text }) — a surgical exact-match replacement in the current SVG:
   old_text must appear EXACTLY ONCE; it is replaced by new_text. Call write_svg first. For anything
   beyond a one-spot fix (new elements, restructured layout), write_svg the whole document again.
 - render_svg({}) — rasterize the current SVG to a PNG. The render arrives as an image in the
-  message right after the tool result.
+  message right after the tool result.${python ? `\n${RUN_PYTHON_TOOL}` : ""}
 
 THE ONE RULE THAT MATTERS MOST: verify by looking. You are done only when you have LOOKED at the
 rendered PNG and confirmed it is true to the brief. Rendering success only proves the SVG parsed; it
@@ -153,8 +164,9 @@ const PDF_INSTRUCTIONS = `FINDING THE FIGURE ON A PDF PAGE — the picture you w
 
 /** The wire declarations (pi-ai Tool, TypeBox parameters): this loop owns
  *  execution itself — write/edit dispatch inline below, render feeds the
- *  image-in-the-loop message — so the declarations carry no execute. */
-export function createVisualTools(mode: { pdf?: boolean } = {}): Record<string, Tool> {
+ *  image-in-the-loop message — so the declarations carry no execute.
+ *  `pdf` adds crop_page; `python` (ordinary figures only) adds run_python. */
+export function createVisualTools(mode: { pdf?: boolean; python?: boolean } = {}): Record<string, Tool> {
 	return {
 		...(mode.pdf
 			? {
@@ -195,6 +207,20 @@ export function createVisualTools(mode: { pdf?: boolean } = {}): Record<string, 
 			description: "Render the current SVG to a PNG and show it to you for inspection. No arguments.",
 			parameters: Type.Object({}),
 		},
+		...(mode.python
+			? {
+					run_python: {
+						name: "run_python",
+						description:
+							"Run Python (numpy, matplotlib, sympy) in an isolated sandbox: no network, nothing kept between calls. " +
+							"If the code leaves exactly one matplotlib figure open, it becomes your current SVG (as if you had called write_svg); " +
+							"render_svg and look at it as usual. Printed output comes back as text.",
+						parameters: Type.Object({
+							code: Type.String({ description: "Python 3 source. Leave figures open — don't call plt.show() or savefig." }),
+						}),
+					},
+				}
+			: {}),
 	};
 }
 
@@ -204,6 +230,9 @@ const cropLookMessage = (width: number, height: number) =>
 	`Here is your crop (${width}×${height} px) — check it holds the whole figure the brief names, with nothing cut off:`;
 const UNLOOKED_FINISH_MESSAGE =
 	"You finished without looking at a render of your final SVG. Above is its render. If it is correct and clean, reply with just your notes; otherwise call write_svg with fixes and render again.";
+/** The harness's svg-mode answer when clean code left no figure open
+ *  (python/harness.ts): a print-only run, not a failure. */
+const NO_OPEN_FIGURE = "svg mode needs exactly one open matplotlib figure; 0 are open.";
 
 export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerOptions = {}): Promise<VisualResult> {
 	const headless = opts.headless ?? getHeadless();
@@ -211,7 +240,8 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 	const pdf = input.pdf;
 	const maxIterations = opts.maxIterations;
 
-	const tools = createVisualTools({ pdf: Boolean(pdf) });
+	const python = !input.image && !pdf;
+	const tools = createVisualTools({ pdf: Boolean(pdf), python });
 	const toolDeclarations = Object.values(tools);
 	const engine = opts.engine ?? piEngineFor("visualMaker");
 	// BYOK (owner, 2026-09-22): the level rides the injected engine — no
@@ -221,11 +251,12 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 	const capture = createBackgroundCapture({ role: "visualMaker", runId: sessionId, sourceId: opts.chatId });
 	/** The picture being annotated; in PDF mode crop_page replaces it. */
 	let learnerImage: LearnerImage | PdfFigureImage | undefined = input.image ?? pdf?.pageImage;
+	const base = instructions(python);
 	const systemPrompt = withOutputLanguage(pdf
-		? `${INSTRUCTIONS}\n\n${IMAGE_INSTRUCTIONS}\n\n${PDF_INSTRUCTIONS}`
+		? `${base}\n\n${IMAGE_INSTRUCTIONS}\n\n${PDF_INSTRUCTIONS}`
 		: learnerImage
-			? `${INSTRUCTIONS}\n\n${IMAGE_INSTRUCTIONS}`
-			: INSTRUCTIONS);
+			? `${base}\n\n${IMAGE_INSTRUCTIONS}`
+			: base);
 	const prompt = [
 		pdf
 			? "Brief for ONE annotated figure from the learner's PDF (from the teacher, verbatim — it is everything you know):"
@@ -417,6 +448,34 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 						opts.onActivity?.(tr("渲染图示：渲染出错", "render_svg: render error"));
 						toolResults.push(toolText(call.id, call.name, `RENDER ERROR (the SVG may be malformed): ${msg}. Fix it with write_svg and render again.`));
 					}
+				} else if (call.name === "run_python" && python) {
+					const code = (call.arguments as { code?: unknown }).code;
+					if (typeof code !== "string" || !code.trim()) {
+						toolResults.push(toolText(call.id, call.name, "ERROR: expected Python source in the `code` field."));
+						continue;
+					}
+					opts.onActivity?.(tr("运行 Python：正在运行", "run_python: running"));
+					// Restart recovery re-runs a builtin job from scratch, and this
+					// code with it: harmless, as every call is a fresh sandbox with
+					// no network, files or state.
+					let run: PythonRunResult;
+					try {
+						run = await headless.runPython({ code, mode: "svg", signal: opts.abortSignal });
+					} catch (err) {
+						opts.abortSignal?.throwIfAborted();
+						run = failure(`The Python sandbox failed: ${err instanceof Error ? err.message : String(err)}`);
+					}
+					opts.abortSignal?.throwIfAborted();
+					const svg = run.ok && run.figures.length === 1 ? run.figures[0] : undefined;
+					if (svg !== undefined) currentSvg = svg;
+					opts.onActivity?.(
+						svg !== undefined
+							? tr(`运行 Python：SVG ${(svg.length / 1024).toFixed(1)} KB`, `run_python: SVG ${(svg.length / 1024).toFixed(1)} KB`)
+							: run.error === NO_OPEN_FIGURE
+								? tr("运行 Python：已完成", "run_python: done")
+								: tr("运行 Python：出错", "run_python: error"),
+					);
+					toolResults.push(toolText(call.id, call.name, pythonResultText(run, svg)));
 				} else if (call.name === "crop_page" && pdf) {
 					const box = call.arguments as Record<string, unknown>;
 					const [x, y, width, height] = [box.x, box.y, box.width, box.height];
@@ -462,7 +521,11 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 						toolResults.push(toolText(call.id, call.name, `ERROR: crop failed — ${msg}.`));
 					}
 				} else {
-					const known = pdf ? "write_svg, edit_svg, render_svg, or crop_page" : "write_svg, edit_svg, or render_svg";
+					const known = pdf
+						? "write_svg, edit_svg, render_svg, or crop_page"
+						: python
+							? "write_svg, edit_svg, render_svg, or run_python"
+							: "write_svg, edit_svg, or render_svg";
 					toolResults.push(toolText(call.id, call.name, `ERROR: unknown tool "${call.name}". Use ${known}.`));
 				}
 			}
@@ -510,6 +573,25 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 		return finish(currentSvg, finalText || "Iteration limit reached — delivering the last verified SVG.", learnerImage);
 	}
 	return { svg: "", notes: `FAILED: iteration limit (${maxIterations}) reached without a verified SVG.` };
+}
+
+/** run_python's result for the model, text only (never the SVG source):
+ *  what became of the figure, then the printed output and the figure report. */
+function pythonResultText(run: PythonRunResult, svg: string | undefined): string {
+	const outcome =
+		svg !== undefined
+			? `The figure is now your current SVG (${svg.length} bytes). Call render_svg to look at it.`
+			: run.error === NO_OPEN_FIGURE
+				? "No figure was left open, so your current SVG is unchanged."
+				: `ERROR: ${run.error ?? "no figure came back."}\nYour current SVG is unchanged.`;
+	return [
+		outcome,
+		run.stdout && `Printed output:\n${run.stdout.trimEnd()}`,
+		run.stderr && `stderr:\n${run.stderr.trimEnd()}`,
+		run.report && `Figure report:\n${run.report}`,
+	]
+		.filter(Boolean)
+		.join("\n\n");
 }
 
 function toolText(toolCallId: string, toolName: string, value: string): ToolResultMessage {
@@ -563,7 +645,8 @@ async function streamOnce(
 
 /** A 3-line numbered context window around the closest fuzzy match for a
  *  failed edit — enough for the model to see what went wrong and retry
- *  (the pi svg_tools snippetAround semantics). */
+ *  (the pi svg_tools snippetAround semantics). Long lines are cut as grep
+ *  cuts them: a computed figure keeps an embedded image's base64 on one line. */
 function snippetAround(svg: string, target: string): string {
 	const words = target.trim().split(/\s+/).filter(Boolean);
 	if (words.length === 0) return "(empty old_text)";
@@ -582,7 +665,7 @@ function snippetAround(svg: string, target: string): string {
 	const to = Math.min(lines.length, bestAt + 2);
 	return lines
 		.slice(from, to)
-		.map((line, idx) => `${from + idx + 1} | ${line}`)
+		.map((line, idx) => `${from + idx + 1} | ${truncateGrepLine(line).text}`)
 		.join("\n");
 }
 

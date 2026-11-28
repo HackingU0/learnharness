@@ -1,6 +1,8 @@
 /** Static native SVG rendering, bounded render-only repairs, strict annotation
  * input, and native failures that never dispatch a browser or system Chrome. */
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { describe, it, type TestContext } from "node:test";
 import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
@@ -8,6 +10,7 @@ import puppeteer from "puppeteer-core";
 import { Resvg } from "@resvg/resvg-js";
 import * as photon from "@silvia-odwyer/photon-node";
 import { realHeadless } from "../src/agent/subagents/headless.ts";
+import { svgImageSource } from "../lib/svg-image-source.ts";
 
 function pngFacts(buf: Buffer): { w: number; h: number; idats: number } {
 	assert.equal(buf.subarray(0, 8).toString("hex"), "89504e470d0a1a0a", "PNG signature");
@@ -120,5 +123,33 @@ describe("native renderSvg (resvg only)", () => {
 		assert.equal(f.w, 300);
 		// A blank 300x100 white PNG is ~300 bytes; glyphs push it well past.
 		assert.ok(png.length > 1000, `text rendered (png ${png.length} bytes > 1000)`);
+	});
+
+	it("a sandbox matplotlib figure (prolog, DOCTYPE, pt units) renders with the existing repairs only", async (t) => {
+		forbidBrowser(t);
+		// Made by the Pyodide executor (the code is in tests/demos.test.tsx). The
+		// executor writes LF; CI's Windows checkout may turn it into CRLF.
+		const svg = fs.readFileSync(path.join(import.meta.dirname, "fixtures", "pyodide-matplotlib.svg"), "utf8").replace(/\r\n/g, "\n");
+		assert.ok(svg.startsWith('<?xml version="1.0" encoding="utf-8" standalone="no"?>\n<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"\n'));
+		assert.match(svg, /<svg [^>]*width="288pt" height="216pt" viewBox="0 0 288 216"/);
+		assert.doesNotMatch(svg, /<text[\s>]/, "labels are glyph paths: no font is needed");
+		assert.equal(svgImageSource(svg), svg, "nothing to repair");
+		const png = await realHeadless.renderSvg(svg);
+		// The pt width is read as px: 288 pt renders 288 px wide.
+		assert.deepEqual(pngFacts(png), { w: 288, h: 216, idats: 1 });
+		const image = photon.PhotonImage.new_from_byteslice(png);
+		try {
+			const pixels = image.get_raw_pixels();
+			let ink = 0;
+			let crimson = 0;
+			for (let i = 0; i < pixels.length; i += 4) {
+				const [r, g, b] = [pixels[i]!, pixels[i + 1]!, pixels[i + 2]!];
+				if (r < 100 && g < 100 && b < 100) ink++;
+				if (r > 170 && g < 60 && b > 30 && b < 110) crimson++;
+			}
+			// Measured: 1068 and 280.
+			assert.ok(ink > 500, `axes, ticks and labels drawn (${ink} dark pixels)`);
+			assert.ok(crimson > 120, `the path drawn (${crimson} crimson pixels)`);
+		} finally { image.free(); }
 	});
 });

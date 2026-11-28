@@ -531,6 +531,22 @@ describe("visual maker with a PDF page (fake model + fake source)", () => {
 		assert.ok(!("crop_page" in createVisualTools()));
 		assert.ok("crop_page" in createVisualTools({ pdf: true }));
 	});
+
+	it("annotation keeps its strict protocol: run_python is never declared, described or run", async () => {
+		const { source } = await fakeSource();
+		const image = await learnerImageFromBytes(raster(80, 60, "#ffffff"), "/learner/photo.png");
+		for (const input of [{ brief: "b", pdf: source }, { brief: "b", image }]) {
+			const { engine, requests } = scripted([
+				fauxAssistantMessage([fauxToolCall("run_python", { code: "print(1)" }, { id: "p1" })], { stopReason: "toolUse" }),
+				fauxAssistantMessage([fauxText("Cannot annotate this.")]),
+			]);
+			const result = await runVisualMaker(input, { engine, headless: fakeHeadless() });
+			assert.equal(result.svg, "");
+			assert.ok(!JSON.stringify(requests[0]).includes("run_python"), "neither declared nor in the instructions");
+			assert.match(text(requests[0]!), /Your tools:\n/);
+			assert.match(text(requests[1]!), /ERROR: unknown tool "run_python"\. Use write_svg, edit_svg, (render_svg, or crop_page|or render_svg)\./);
+		}
+	});
 });
 
 // ─── 5. the job runner on a real PDF ─────────────────────────────────────────
