@@ -12,7 +12,7 @@ import { PracticeDock } from "../components/practice-dock.tsx";
 import { QuestionDock } from "../components/question-dock.tsx";
 import { LatexGlyph } from "../components/latex-glyph.tsx";
 import { ProblemCard, ConcludeCard } from "../components/practice-cards.tsx";
-import { MessageResponse, ToolContentResponse } from "../components/ai-elements/message.tsx";
+import { MessageResponse, ToolContentResponse, ToolProseResponse } from "../components/ai-elements/message.tsx";
 import {
 	repairMathForDisplay, healOverescapedCommands, restoreMathEscapes,
 	parseQuizInput, parseAskInput, parseExplainInput, activeProblemOf, projectView,
@@ -122,6 +122,27 @@ describe("upgraded KaTeX rendering on real question and practice surfaces", () =
 			assert.ok(document.querySelector(".katex-base .katex-strut"));
 			assert.ok(document.querySelector(".katex-html")?.textContent?.includes(glyph!));
 		}
+	});
+});
+
+describe("send_to_user prose — math-only repair", () => {
+	const prose = (text: string) => renderToStaticMarkup(<ToolProseResponse>{text}</ToolProseResponse>);
+	it("restores JSON-swallowed and doubled command prefixes inside math", () => {
+		// JSON.parse of under-escaped arguments: \f, \n and \t become control characters.
+		const decoded = JSON.parse('"$\\frac{a}{b}$, $\\nabla f$ and $\\theta$."') as string;
+		assertMath(prose(decoded), [String.raw`\frac{a}{b}`, String.raw`\nabla f`, String.raw`\theta`], ["∇", "θ"]);
+		assertMath(prose(doubled));
+	});
+	it("keeps literal prose escapes that the tool-field layout repair would decode", () => {
+		const text = String.raw`In Python, \n is a newline and \t is a tab; a Windows line ending is \r\n.`;
+		assert.notEqual(repairMathForDisplay(text), text, "the full tool-field repair rewrites this prose");
+		assert.equal(parseHTML(prose(text)).document.firstElementChild!.textContent, text);
+	});
+	it("display math keeps a physical LF before an n-command (documented limitation); other prefixes recover", () => {
+		const decoded = JSON.parse('"$$\\n\\nabla f = \\frac{1}{2}\\n$$"') as string;
+		assert.deepEqual(math(prose(decoded)).annotations, ["\n" + "abla f = " + String.raw`\frac{1}{2}`]);
+		// A one-line `$$\nabla f$$` decodes to a bare opener with a content-line closer: same limitation, no error.
+		assert.deepEqual(math(prose(JSON.parse('"$$\\nabla f$$"') as string)), { annotations: ["abla f"], glyphs: "ablaf", errors: 0 });
 	});
 });
 

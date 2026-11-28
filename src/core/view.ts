@@ -276,7 +276,9 @@ export function projectView(messages: readonly LhMessage[], live?: LiveTurnState
 						} else {
 							const text = sendToUserText(block);
 							if (text !== undefined) {
-								rest.push({ type: "text", id: `${m.id}-t${textN++}`, text, state: "done" });
+								// sendToUser: the prose was a JSON tool argument, so the
+								// renderer applies the math-only display repair.
+								rest.push({ type: "text", id: `${m.id}-t${textN++}`, text, state: "done", sendToUser: true });
 							}
 						}
 						// No live tool card or acknowledgement: this channel is

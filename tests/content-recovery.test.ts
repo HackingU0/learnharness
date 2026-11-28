@@ -34,6 +34,9 @@ test("inline lost prefixes recover only known full commands; display newlines re
 	assert.equal(repairMathForDisplay("$x+\nu$"), math`$x+\nu$`); // approved typical-inline-authoring policy
 	assert.equal(repairMathForDisplay("$$\nabla f\n$$"), "$$\nabla f\n$$"); // display source whitespace
 });
+test("a bare column-0 opener closed on its content line is display math for recovery too", () => {
+	assert.equal(repairMathForDisplay("$$\n\frac{1}{2} + " + math`\\nabla f$$`), "$$\n" + math`\frac{1}{2} + \nabla f$$`);
+});
 test("physical display newlines and genuine row breaks/comments survive", () => {
 	const source = "$$\n" + math`\begin{aligned}a&=b\\% row comment` + "\nc&=d\end{aligned}\n$$";
 	assert.equal(repairMathForDisplay(source), source);

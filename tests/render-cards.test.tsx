@@ -380,13 +380,16 @@ describe("math rendering (streamdown + KaTeX)", () => {
 		assert.ok(html.includes("katex-display"), "fenced display math should render as display KaTeX");
 	});
 
-	it("one-line $$...$$ renders inline (micromark behavior — the transform relies on it for \(...\))", () => {
+	it("one-line $$...$$ in a paragraph renders inline (micromark behavior — the transform relies on it for \(...\))", () => {
 		// micromark treats a one-line $$...$$ inside a paragraph as 2-dollar
 		// inline mathText, not flow math. That is exactly how the transformed
-		// \(...\) renders inline; pin the behavior so a renderer swap can't
-		// silently change it.
-		const html = renderToStaticMarkup(<MessageResponse>{"$$\\int_0^1 x^2\\,dx$$"}</MessageResponse>);
-		assert.ok(html.includes("katex") && !html.includes("katex-display"), "one-liner should render inline");
+		// \(...\) renders inline, even alone on a line (only a source `$$…$$`
+		// line at column 0 is fenced as display); pin the behavior so a
+		// renderer swap can't silently change it.
+		for (const md of ["See $$\\int_0^1 x^2\\,dx$$ here.", "\\(\\int_0^1 x^2\\,dx\\)"]) {
+			const html = renderToStaticMarkup(<MessageResponse>{md}</MessageResponse>);
+			assert.ok(html.includes("katex") && !html.includes("katex-display"), "one-liner should render inline");
+		}
 	});
 
 	it("does NOT eat escaped currency (\\$5 stays text)", () => {

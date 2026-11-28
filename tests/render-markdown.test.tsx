@@ -92,6 +92,30 @@ describe("math delimiter transform (pure unit)", () => {
 			"\\[ partial\n\nbut $$ok$$",
 		);
 	});
+
+	it("fences a column-0 line that holds only $$...$$", () => {
+		assert.equal(transformMathDelimiters("So:\n\n$$\\sum x$$\n\nDone."), "So:\n\n$$\n\\sum x\n$$\n\nDone.");
+		assert.equal(transformMathDelimiters("text\n$$ x^2 $$ \nmore"), "text\n$$\nx^2\n$$ \nmore");
+	});
+
+	it("keeps every other one-line $$ inline: mid-sentence, followed by prose, indented, quoted, legacy \\(", () => {
+		for (const md of ["The value $$x$$ is.", "$$x$$ is positive.", "$$a$$ and $$b$$", "- item\n  $$x$$\n- next", "> $$x$$", "`$$x$$`"]) {
+			assert.equal(transformMathDelimiters(md), md);
+		}
+		assert.equal(transformMathDelimiters("\\(x^2\\)"), "$$x^2$$");
+	});
+
+	it("moves content off a column-0 $$ opener line; fences and indented openers stay", () => {
+		assert.equal(transformMathDelimiters("$$ x = 1\ny = 2\n$$\n\nafter"), "$$\nx = 1\ny = 2\n$$\n\nafter");
+		for (const md of ["$$\nx = 1\n$$", "  $$x = 1\n  $$", "```\n$$x = 1\n$$\n```"]) assert.equal(transformMathDelimiters(md), md);
+	});
+
+	it("closes a bare column-0 $$ opener at a closer written on the content line", () => {
+		assert.equal(transformMathDelimiters("$$\nx = 1$$\n\nText\n\n$$\ny = 2\n$$"), "$$\nx = 1\n$$\n\nText\n\n$$\ny = 2\n$$");
+		assert.equal(transformMathDelimiters("$$\na \\\\\nb = 1 $$"), "$$\na \\\\\nb = 1 \n$$");
+		// Indented, content-opener and escaped-dollar shapes stay unsupported.
+		for (const md of ["  $$\n  x = 1$$", "$$a\nb$$", "$$\ncost \\$$"]) assert.equal(transformMathDelimiters(md), md);
+	});
 });
 
 describe("render — standard dollar math + legacy compatibility (streamdown + KaTeX)", () => {
@@ -138,6 +162,24 @@ describe("render — standard dollar math + legacy compatibility (streamdown + K
 		assert.ok(html.includes("katex-display"), "standalone dollar fences render display math");
 		assert.ok(html.includes("Ω"), "the command renders as the Greek symbol");
 		assert.ok(!html.includes("katex-error"), "both formulas are valid");
+	});
+
+	it("renders a column-0 one-line $$...$$ as display math, display-only environments included", () => {
+		const html = render("text\n$$\\begin{align}a&=b\\\\c&=d\\end{align}$$\nmore");
+		assert.ok(html.includes("katex-display"), "own-line $$ is display math");
+		assert.ok(!html.includes("katex-error"), "align is valid in display mode");
+		assert.ok(html.includes("<p>text</p>") && html.includes("<p>more</p>"), "neighbouring lines stay paragraphs");
+	});
+
+	it("renders the content of a $$ opener line instead of an empty display", () => {
+		const html = render("$$x = 1\n$$");
+		assert.match(html, /data-tex="x = 1"/);
+	});
+
+	it("renders a closer written on the content line as display math, not raw source", () => {
+		const html = render("$$\nx = 1$$\n\nMore.");
+		assert.match(html, /katex-display"><span class="katex" data-tex="x = 1"/);
+		assert.ok(!html.includes("katex-error") && html.includes("<p>More.</p>"));
 	});
 
 	it("keeps dollar examples in inline code and code fences literal", () => {
@@ -300,9 +342,11 @@ describe("escaped dollars inside math — transform units", () => {
 		assert.equal(transformMathDelimiters(md), md);
 	});
 
-	it("leaves display spans untouched — a lone $ can't close $$, \\$ already survives", () => {
-		const md = "$$x = \\$5,\\ q = \\$12$$";
+	it("leaves two-dollar spans' escapes untouched — a lone $ can't close $$, \\$ already survives", () => {
+		const md = "So $$x = \\$5,\\ q = \\$12$$";
 		assert.equal(transformMathDelimiters(md), md);
+		// A column-0 line holding only the span is fenced; its escapes still survive.
+		assert.equal(transformMathDelimiters(md.slice(3)), "$$\nx = \\$5,\\ q = \\$12\n$$");
 	});
 
 	it("leaves code spans, fences, and unbalanced spans untouched", () => {
