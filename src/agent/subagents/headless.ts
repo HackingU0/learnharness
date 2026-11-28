@@ -325,36 +325,42 @@ export function isIsolatedPageRequestAllowed(url: string): boolean {
 	}
 }
 
-type IsolatedPage = Pick<
-	import("puppeteer-core").Page,
-	"url" | "goto" | "setContent" | "setRequestInterception" | "on" | "off"
->;
+type IsolatedPage = Pick<import("puppeteer-core").Page, "goto" | "setContent" | "browser">;
 
 class IsolatedPageCleanupError extends Error {}
 
 /** Load untrusted markup in memory with the request filter on. Cleanup first
  * retires the document under that same guard, then disables interception.
- * If retirement fails, leave the guard installed and discard the helper. */
+ * If retirement fails, leave the guard installed and discard the helper.
+ * The guard is raw CDP Fetch on one browser-level session, which also pauses
+ * the page's worker and out-of-process iframe requests and answers each on
+ * that same session. puppeteer-core 25.8's page interception sends a worker
+ * request's answer to the worker's session, which has no Fetch domain, so
+ * worker fetches and imports stalled without any error. */
 export async function loadIsolatedPage(page: IsolatedPage, html: string): Promise<() => Promise<void>> {
-	const onRequest = (request: import("puppeteer-core").HTTPRequest) => {
-		const decision = isIsolatedPageRequestAllowed(request.url()) ? request.continue() : request.abort("accessdenied");
+	const guard = await page.browser().target().createCDPSession();
+	guard.on("Fetch.requestPaused", ({ requestId, request }) => {
+		const decision = isIsolatedPageRequestAllowed(request.url)
+			? guard.send("Fetch.continueRequest", { requestId })
+			: guard.send("Fetch.failRequest", { requestId, errorReason: "AccessDenied" });
 		void decision.catch(() => {});
-	};
+	});
 	let retirement: Promise<void> | undefined;
 	const cleanup = () => retirement ??= (async () => {
 		try {
 			await page.goto("about:blank", { timeout: 5_000 });
-			await page.setRequestInterception(false);
-			page.off("request", onRequest);
+			await guard.send("Fetch.disable");
+			await guard.detach();
 		} catch (error) {
 			throw new IsolatedPageCleanupError("Could not retire the untrusted browser document", { cause: error });
 		}
 	})();
 	try {
-		page.on("request", onRequest);
-		await page.setRequestInterception(true);
-		// setContent retains the current origin; reset under the guard first.
-		if (page.url() !== "about:blank") await page.goto("about:blank", { timeout: 5_000 });
+		await guard.send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
+		// setContent keeps the current document and origin, and a document
+		// committed before Fetch.enable is not paused by a browser-level guard.
+		// Always commit a fresh about:blank under the guard first.
+		await page.goto("about:blank", { timeout: 5_000 });
 		await page.setContent(html, { waitUntil: "load", timeout: 30_000 });
 		return cleanup;
 	} catch (err) {
