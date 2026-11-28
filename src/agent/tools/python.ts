@@ -14,7 +14,8 @@ import type { ChatStore } from "../../core/ports.ts";
  * decision, the show_image precedent). The learner never sees the code or
  * its output: `details` carries only what the card may show. With
  * show: true the teacher's figures are stored as image snapshots (the
- * show_image store); practice never shows them.
+ * show_image store); practice never shows them. A last line tells the model
+ * what became of show: true.
  */
 
 const pythonInput = Type.Object({
@@ -35,6 +36,17 @@ function resultText(run: PythonRunResult, unshown: string[]): string {
 		...unshown,
 	];
 	return sections.filter(Boolean).join("\n\n") || "(no output)";
+}
+
+/** What became of show: true (owner wording, 2026-11-28). A failed run, or
+ *  figures that were open but not shown, get no line: the error and the
+ *  "not shown" lines above already say so. */
+function showNote(show: boolean, teacher: boolean, run: PythonRunResult, shown: number): string | undefined {
+	if (!show) return undefined;
+	if (!teacher) return "Not shown: practice never shows figures.";
+	if (shown > 0) return `Shown to the learner: ${shown} figure(s).`;
+	if (run.ok && run.openFigures === 0) return "No figure was open; nothing was shown.";
+	return undefined;
 }
 
 /** `display`: the teacher's chat, where show: true stores the figures.
@@ -69,7 +81,9 @@ export function createPythonTool(display?: { chatId: string; chatStore: Pick<Cha
 				}
 			}
 			const details: PythonDetails = { show: shown, status: run.ok ? "ok" : "error", figures };
-			return { text: resultText(run, unshown), details };
+			const text = resultText(run, unshown);
+			const note = showNote(show === true, display !== undefined, run, figures.length);
+			return { text: note ? `${text}\n\n${note}` : text, details };
 		}),
 	};
 }

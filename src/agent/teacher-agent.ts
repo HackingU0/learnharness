@@ -69,6 +69,14 @@ export const CONVERSATION_TOOL_NAMES = Object.freeze([
 // mirrors this loader's rules, shared/ included). The agent imports it for
 // the static-file seam; the local fragment discovery helpers are retired.
 
+/** Fragments about one toggleable tool: switching the tool off in Settings
+ *  leaves them out of the composed prompt, source or override alike (owner,
+ *  2026-11-28). Settings still lists and edits them. */
+const TOOL_FRAGMENTS: Readonly<Record<string, (typeof TOGGLEABLE_TOOLS)[number]>> = {
+	"teacher/45-python.md": "python",
+	"practice/05-python.md": "python",
+};
+
 /** Exported for tests: assert what composes into the model's prompt.
  *  Composition order: shared base → shared/ fragments (both agents, the
  *  sources-v1 seam for cross-agent doctrine) → the agent's own fragments.
@@ -84,9 +92,13 @@ export const CONVERSATION_TOOL_NAMES = Object.freeze([
  *  source (byte-identical to the pre-refactor loader — pinned in
  *  tests/prompt-overrides.test.ts). Overrides are a static-file read
  *  through config paths, not request state — the store import carries no
- *  chat/job machinery. */
-export function composeInstructions(kind: AgentKind, switches?: Record<string, boolean>): string {
-	const segments = effectivePromptSegments(kind, switches ?? {});
+ *  chat/job machinery. `toolToggles` (the Settings tool switches) leaves
+ *  out the TOOL_FRAGMENTS of a tool switched off. */
+export function composeInstructions(kind: AgentKind, switches?: Record<string, boolean>, toolToggles?: EnabledTools): string {
+	const segments = effectivePromptSegments(kind, switches ?? {}).filter((s) => {
+		const tool = TOOL_FRAGMENTS[s.path];
+		return tool === undefined || toolToggles?.[tool] !== false;
+	});
 	return withOutputLanguage(segments
 		.map((s) => (s.enabled ? s.overrideText! : s.sourceText))
 		.map((t) => t.trim())
@@ -95,9 +107,10 @@ export function composeInstructions(kind: AgentKind, switches?: Record<string, b
 }
 
 // The switch-free source composition, cached per kind (module-load once).
-// With promptSwitches provided, baseAgentOptions composes FRESH per turn —
-// an override file written while its switch is ON must flip the next
-// turn's composition; the cache serves only the switches-less path.
+// With promptSwitches or toolToggles provided, baseAgentOptions composes
+// FRESH per turn — an override file written while its switch is ON must
+// flip the next turn's composition, and a tool switched off drops its
+// fragments; the cache serves only the path with neither.
 const composedInstructions: Record<AgentKind, string> = {
 	prober: composeInstructions("prober"),
 	teacher: composeInstructions("teacher"),
@@ -141,7 +154,8 @@ export interface AgentBuildOptions {
 	 *  2026-09-19 P2 bridge: Platform's chat-handler passes
 	 *  effective.agent.tools; the factories drop any tool explicitly false.
 	 *  THE DEFINITIVE toggleable set is TOGGLEABLE_TOOLS (job tools + python);
-	 *  the filtering is generic, but writes validate against the list). */
+	 *  the filtering is generic, but writes validate against the list).
+	 *  A tool switched off also drops its prompt fragments (TOOL_FRAGMENTS). */
 	toolToggles?: EnabledTools;
 	/** Per-segment system-prompt override SWITCHES (the settings record's
 	 *  agent.prompts map, absent key = off — same keys the settings routes
@@ -212,8 +226,8 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 	const stopper = makeQuestionStopper(kind);
 	const narrationGuard = narrationGuardApplies(kind, engine.model, opts.tools !== undefined);
 	const narrationHooks = narrationGuard ? makeNarrationGuard() : undefined;
-	const composedPrompt = opts.promptSwitches
-		? composeInstructions(kind, opts.promptSwitches)
+	const composedPrompt = opts.promptSwitches || opts.toolToggles
+		? composeInstructions(kind, opts.promptSwitches, opts.toolToggles)
 		: composedInstructions[kind]!;
 	const builtinPrompt = narrationGuard ? `${composedPrompt}\n\n---\n\n${SEND_TO_USER_DELIVERY_RULE}` : composedPrompt;
 	// Bind native read and preserve the kind/model-aware Claude output gate

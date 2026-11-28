@@ -20,7 +20,9 @@ import { failure, type PythonRunResult } from "../src/agent/python/harness.ts";
 import { createPythonTool } from "../src/agent/tools/python.ts";
 import { createProberTools, createTeacherTools } from "../src/agent/tools.ts";
 import { practiceTools } from "../src/agent/tools/practice.ts";
-import { CONVERSATION_TOOL_NAMES, createPracticeAgent, createProberAgent, createTeacherAgent } from "../src/agent/teacher-agent.ts";
+import { CONVERSATION_TOOL_NAMES, composeInstructions, createPracticeAgent, createProberAgent, createTeacherAgent } from "../src/agent/teacher-agent.ts";
+import { effectivePromptSegments } from "../src/agent/prompt-segments.ts";
+import { VOICE_LANGUAGE_RULE, withOutputLanguage } from "../src/agent/output-language.ts";
 import { createToolBridge } from "../src/agent/claude-code/tool-bridge.ts";
 import { parseAgentSettingsBody } from "../src/server/settings-body.ts";
 import { toolActivityLabel } from "../src/core/pending.ts";
@@ -123,7 +125,8 @@ describe("python: the tool the model sees", () => {
 		answer = async () => ({ ...okRun([figure]), stderr: "STDERR_MARKER\n" });
 		const shown = await createTeacherTools(teacherCtx(chatStore)).python!.execute("c1", { code: CODE, show: true });
 		assert.ok(shown.content.every((block) => block.type === "text"), "no image part, ever");
-		assert.equal(textOf(shown), `stdout:\n${STDOUT}\n\nstderr:\nSTDERR_MARKER\n\n\n${REPORT}`);
+		// Owner decision 2026-11-28: show: true now ends with a confirmation line.
+		assert.equal(textOf(shown), `stdout:\n${STDOUT}\n\nstderr:\nSTDERR_MARKER\n\n\n${REPORT}\n\nShown to the learner: 1 figure(s).`);
 		assert.ok(!JSON.stringify(shown).includes(figure.slice(0, 40)), "no figure bytes anywhere in the result");
 
 		answer = async () => failure(TRACEBACK, { stdout: "partial\n" });
@@ -176,10 +179,36 @@ describe("python: the tool the model sees", () => {
 		const { saved, chatStore } = snapshotStore();
 		answer = async () => okRun([Buffer.from("not a png").toString("base64"), png(20, 10)]);
 		const result = await createTeacherTools(teacherCtx(chatStore)).python!.execute("c1", { code: CODE, show: true });
-		assert.match(textOf(result), /\n\nFigure 1 was not shown: .+$/);
+		// Owner decision 2026-11-28: the confirmation line counts only the figures shown.
+		assert.match(textOf(result), /\n\nFigure 1 was not shown: .+\n\nShown to the learner: 1 figure\(s\)\.$/);
 		assert.equal(saved.length, 1);
 		assert.deepEqual((result.details as PythonDetails).figures.map(({ width }) => width), [20]);
 		assert.equal((result.details as PythonDetails).status, "ok");
+	});
+
+	it("ends a show: true call with what became of it (owner wording, 2026-11-28)", async () => {
+		const { chatStore } = snapshotStore();
+		const teacher = createTeacherTools(teacherCtx(chatStore)).python!;
+		const practice = practiceTools(practiceCtx).python!;
+		const run = async (tool: typeof teacher, result: PythonRunResult, show?: boolean) => {
+			answer = async () => result;
+			return textOf(await tool.execute("c1", show === undefined ? { code: CODE } : { code: CODE, show }));
+		};
+		const plain = `stdout:\n${STDOUT}\n\n${REPORT}`;
+		assert.equal(await run(teacher, okRun([png(64, 48), png(30, 20)]), true), `${plain}\n\nShown to the learner: 2 figure(s).`);
+		assert.equal(await run(teacher, { ...okRun(), openFigures: 0 }, true), `stdout:\n${STDOUT}\n\nNo figure was open; nothing was shown.`);
+		assert.equal(await run(teacher, { ok: true, stdout: "", stderr: "", figures: [], openFigures: 0, report: "" }, true), "(no output)\n\nNo figure was open; nothing was shown.");
+		assert.equal(await run(practice, okRun([png(64, 48)]), true), `${plain}\n\nNot shown: practice never shows figures.`);
+		assert.equal(await run(practice, failure(TRACEBACK), true), `Error:\n${TRACEBACK}\n\nNot shown: practice never shows figures.`);
+		// No line: show off, a failed run, or figures that were open but not shown.
+		for (const tool of [teacher, practice]) {
+			assert.equal(await run(tool, okRun([png(64, 48)])), plain);
+			assert.equal(await run(tool, okRun([png(64, 48)]), false), plain);
+		}
+		assert.equal(await run(teacher, { ...failure(TRACEBACK), openFigures: 0 }, true), `Error:\n${TRACEBACK}`);
+		const tooLarge = "Figure 1 (6.4 × 4.8 in):\n  Axes 1: x [0, 1]; y [0, 1]; 0 lines, 1 collections, 0 images, 0 patches\n  Not shown: the PNG is 1.6 MB; the limit is 1.0 MB.";
+		assert.equal(await run(teacher, { ...okRun(), openFigures: 1, report: tooLarge }, true), `stdout:\n${STDOUT}\n\n${tooLarge}`);
+		assert.doesNotMatch(await run(teacher, okRun([Buffer.from("not a png").toString("base64")]), true), /Shown to the learner|No figure was open/);
 	});
 
 	it("rejects when the turn aborts, without storing anything", async () => {
@@ -216,6 +245,33 @@ describe("python: registration and the Settings switch", () => {
 		assert.equal(parseAgentSettingsBody({ tools: { python: false } }).ok, true, "the settings write side accepts the key");
 	});
 
+	it("switching python off also leaves its prompt fragment out; on, the prompts compose as before (owner, 2026-11-28)", () => {
+		const compose = (kind: "teacher" | "practice", without?: string) => withOutputLanguage(effectivePromptSegments(kind, {})
+			.filter((s) => s.path !== without).map((s) => s.sourceText.trim()).filter(Boolean).join("\n\n---\n\n"), VOICE_LANGUAGE_RULE);
+		for (const [kind, fragment] of [["teacher", "teacher/45-python.md"], ["practice", "practice/05-python.md"]] as const) {
+			const on = composeInstructions(kind);
+			assert.equal(on, compose(kind));
+			for (const toggles of [{}, { python: true }, { research: false, demo: false, visual: false, pdf: false }]) {
+				assert.equal(composeInstructions(kind, undefined, toggles), on, JSON.stringify(toggles));
+			}
+			const off = composeInstructions(kind, undefined, { python: false });
+			assert.equal(off, compose(kind, fragment));
+			assert.ok(off.length < on.length);
+		}
+		assert.equal(composeInstructions("prober", undefined, { python: false }), composeInstructions("prober"));
+		// The practice sentence still reads as the end of the side tools.
+		assert.ok(composeInstructions("practice").includes("he references a file — read it.\n\n---\n\n`python` (isolated numpy/matplotlib/sympy, fresh each call) is for private checks: solve the problem yourself, then check the model solution's numbers with it before posing; when a submission claims an expression, you may compare it with yours at a few test points. Its results are for your judgment only — never reveal more than the hint ladder allows.\n\n---\n\n"));
+		// The agents' actual prompts follow the switch, with or without prompt switches.
+		for (const opts of [{}, { promptSwitches: {} }]) {
+			const teacher = (toolToggles?: { python: boolean }) => createTeacherAgent(teacherCtx(chatStore), { engine: engine(), toolToggles, ...opts }).state.systemPrompt;
+			const practice = (toolToggles?: { python: boolean }) => createPracticeAgent(practiceCtx, { engine: engine(), toolToggles, ...opts }).state.systemPrompt;
+			assert.equal(teacher(), composeInstructions("teacher"));
+			assert.equal(teacher({ python: false }), compose("teacher", "teacher/45-python.md"));
+			assert.equal(practice(), composeInstructions("practice"));
+			assert.equal(practice({ python: false }), compose("practice", "practice/05-python.md"));
+		}
+	});
+
 	it("names its activity while it runs", () => {
 		assert.equal(toolActivityLabel("python"), "正在运行 Python…");
 	});
@@ -244,20 +300,25 @@ describe("python: the learner's card", () => {
 	const render = (node: ReactNode) => renderToStaticMarkup(
 		<ChatActionsContext.Provider value={{ chatId: "chat_python", syncFromServer: async () => {}, sendText: () => {}, openSetup: () => {} }}>{node}</ChatActionsContext.Provider>,
 	);
-	const states: [string, LhViewPart, RegExp][] = [
+	// null = renders nothing: owner decision 2026-11-28 drops the muted
+	// failure line (tr('Python 运行失败', 'Python run failed')) for every
+	// run that did not succeed; the model still reads the error.
+	const states: [string, LhViewPart, RegExp | null][] = [
 		["streaming", part("input-streaming"), /正在运行 Python…/],
 		["show: false", part("output-available", { output: { show: false, status: "ok", figures: [] } }), /已用 Python 核对/],
 		["practice (show is never set)", part("output-available", { output: { show: false, status: "ok", figures: [] }, input: { code: CODE, show: true } }), /已用 Python 核对/],
 		["show: true", part("output-available", { output: { show: true, status: "ok", figures: [{ snapshotId: SNAPSHOT, width: 922, height: 691 }] } }), /正在加载图片…/],
-		["a Python error", part("output-available", { output: { show: true, status: "error", figures: [] } }), /Python 运行失败/],
-		["an aborted call", part("output-error", { errorText: `Operation aborted ${CODE}` }), /Python 运行失败/],
-		["an interrupted call (no result)", part("input-available"), /Python 运行失败/],
-		["a malformed payload", part("output-available", { output: { code: CODE } }), /Python 运行失败/],
+		["show: true with no figure", part("output-available", { output: { show: true, status: "ok", figures: [] } }), /已用 Python 核对/],
+		["a Python error", part("output-available", { output: { show: true, status: "error", figures: [] } }), null],
+		["an aborted call", part("output-error", { errorText: `Operation aborted ${CODE}` }), null],
+		["an interrupted call (no result)", part("input-available"), null],
+		["a malformed payload", part("output-available", { output: { code: CODE } }), null],
 	];
 	for (const [name, toolPart, shows] of states) {
-		it(`${name}: ${shows.source}, never the code or its output`, () => {
+		it(`${name}: ${shows?.source ?? "nothing"}, never the code or its output`, () => {
 			const html = render(<ToolPartRenderer part={{ ...toolPart, result: { content: [{ type: "text", text: `stdout:\n${STDOUT}${TRACEBACK}` }], details: toolPart.output as never, isError: false } }} />);
-			assert.match(html, shows);
+			if (shows) assert.match(html, shows);
+			else assert.equal(html, "");
 			for (const hidden of ["SECRET_CODE_MARKER", "numpy", "STDOUT_MARKER", "Traceback", "<details", "<pre", "输入"]) assert.ok(!html.includes(hidden), `${name}: ${hidden}`);
 		});
 	}

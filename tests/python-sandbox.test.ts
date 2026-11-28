@@ -183,6 +183,7 @@ describe("reading the page's answer", () => {
 		const result = readPageAnswer(answer({ figures: [{ size: [6.4, 4.8], suptitle: "", axes: [axes({ lines: 1 })], data: big }, { size: [6.4, 4.8], suptitle: "", axes: [axes({ lines: 1 })], tooLarge: 2_500_000 }] }), "png");
 		assert.equal(result.ok, true);
 		assert.deepEqual(result.figures, []);
+		assert.equal(result.openFigures, 2, "dropped, but still open");
 		assert.equal(result.report.match(/Not shown: the PNG is/g)?.length, 2);
 	});
 
@@ -202,6 +203,7 @@ describe("reading the page's answer", () => {
 		const result = readPageAnswer(answer({ error: "Traceback (most recent call last):\nZeroDivisionError: division by zero", figures: [{ size: [6.4, 4.8], suptitle: "", axes: [axes({ lines: 1 })], data: "AAAA" }] }, { stdout: "before\n" }), "png");
 		assert.equal(result.ok, false);
 		assert.deepEqual(result.figures, []);
+		assert.equal(result.openFigures, 1);
 		assert.equal(result.stdout, "before\n");
 		assert.match(result.error!, /ZeroDivisionError/);
 		assert.match(result.report, /1 lines/);
@@ -235,6 +237,7 @@ describe("reading the page's answer", () => {
 			const result = readPageAnswer(raw, "png");
 			assert.equal(result.ok, false);
 			assert.match(result.error!, /malformed/);
+			assert.equal(result.openFigures, undefined, "no answer, no count");
 		}
 	});
 });
@@ -293,6 +296,7 @@ describe("runPythonOnPage", () => {
 		const result = await runPythonOnPage(fake.page, { code: "print('ok')", mode: "png", deadlineAt: inMs(5_000) }, noAssets);
 		assert.equal(result.ok, true);
 		assert.equal(result.stdout, "ok\n");
+		assert.equal(result.openFigures, 0, "the count reaches the tool");
 		assert.deepEqual(fake.calls, [
 			"control attach",
 			"guard Target.getTargets", "guard Fetch.enable", "goto about:blank", "setContent",
