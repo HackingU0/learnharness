@@ -196,11 +196,11 @@ describe("target validation — names normalize to ids, unknowns reject", () => 
 // ── the registry + the agent ────────────────────────────────────────────────
 
 describe("the practice agent", () => {
-	it("bare registry: the session pair + the learner-filesystem set — no question, plan, or lesson tools", () => {
+	it("bare registry: the session pair + the learner-filesystem set + python checks — no question, plan, or lesson tools", () => {
 		const tools = practiceTools(ctxOf([]));
 		assert.deepEqual(
 			Object.keys(tools).sort(),
-			["conclude", "find", "grep", "ls", "problem", "read"],
+			["conclude", "find", "grep", "ls", "problem", "python", "read"],
 		);
 	});
 
@@ -210,9 +210,15 @@ describe("the practice agent", () => {
 		const tools = practiceTools({ ...ctxOf([]), jobs, graph });
 		// Both jobs remain available keylessly; the prober's two map
 		// readers stay behind their existing settings gate. Practice does
-		// not apply the teacher/prober user tool-toggle filter.
+		// not apply the teacher/prober user tool-toggle filter — except to
+		// python, whose switch means no model-written code runs anywhere.
 		assert.deepEqual(
 			Object.keys(tools).sort(),
+			["conclude", "find", "grep", "list_open_gaps", "list_propositions", "list_sessions", "ls", "pdf", "problem", "python", "read", "research"],
+		);
+		const toggled = practiceTools({ ...ctxOf([]), jobs, graph }, undefined, { research: false, pdf: false, python: false });
+		assert.deepEqual(
+			Object.keys(toggled).sort(),
 			["conclude", "find", "grep", "list_open_gaps", "list_propositions", "list_sessions", "ls", "pdf", "problem", "read", "research"],
 		);
 		const withSearch = practiceTools({ ...ctxOf([]), jobs: { ...jobs, searchAvailable: () => true }, graph });

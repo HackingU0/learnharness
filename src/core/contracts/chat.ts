@@ -351,6 +351,16 @@ export interface ShowImageDetails {
 	height: number;
 }
 
+/** The python record payload: what the learner's card may show. Never the
+ *  code, its output or its errors (tracebacks quote code lines). */
+export interface PythonDetails {
+	/** The call's show, from the teacher only: practice never shows. */
+	show: boolean;
+	status: "ok" | "error";
+	/** PNG snapshots in ChatRecord.imageSnapshots, in figure order. */
+	figures: { snapshotId: string; width: number; height: number }[];
+}
+
 // ─── Artifact renderer registry (client extension point) ────────────────────
 
 /**

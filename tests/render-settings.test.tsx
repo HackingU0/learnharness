@@ -266,8 +266,9 @@ describe("AgentSection (thin SSR)", () => {
 		assert.ok(row.includes('aria-checked="false"'), "stored-off renders off");
 	});
 
-	it("renders the owner's FINAL tool list — research, demo, visual, pdf", () => {
-		assert.deepEqual([...TOGGLE_TOOLS], ["research", "demo", "visual", "pdf"]);
+	it("renders the owner's FINAL tool list — research, demo, visual, pdf, python", () => {
+		// python joined 2026-11-28 with the owner's approval of the ml-math plan.
+		assert.deepEqual([...TOGGLE_TOOLS], ["research", "demo", "visual", "pdf", "python"]);
 		const html = renderToStaticMarkup(<AgentSection agent={undefined} models={undefined} graph={undefined} onSectionChange={() => true} onModelsChange={() => {}} />);
 		for (const id of TOGGLE_TOOLS) assert.ok(html.includes(`data-testid="tool-row-${id}"`), id);
 	});

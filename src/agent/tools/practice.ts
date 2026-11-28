@@ -28,6 +28,8 @@ import { activeProblemOf } from "../../core/native-messages.ts";
 import type { LhMessage } from "../../core/native-messages.ts";
 import { concludeResult, invalidInputResult, problemResult } from "../tool-execute.ts";
 import { healEncodedArguments, healToolRecord } from "./heal.ts";
+import { createPythonTool } from "./python.ts";
+import { filterEnabledTools, type EnabledTools } from "../../core/pending.ts";
 
 
 /** The record-reading context the gates need (the plan-tools idiom). */
@@ -190,8 +192,9 @@ export function concludeTool(gate: PracticeGate): AgentTool<typeof concludeInput
 	};
 }
 
-/** The practice toolset (the practice agent's whole registry). */
-export function practiceTools(ctx: PracticeToolContext, gate: PracticeGate = createPracticeGate(ctx)): Record<string, AgentTool<any>> {
+/** The practice toolset (the practice agent's whole registry). `enabled`
+ *  (the Settings tool toggles) reaches python only — see below. */
+export function practiceTools(ctx: PracticeToolContext, gate: PracticeGate = createPracticeGate(ctx), enabled?: EnabledTools): Record<string, AgentTool<any>> {
 	// ONE gate per turn, shared by native/plugin poses and conclude.
 	// THE RARELY-NEEDED SET (owner round 10): read/ls/find/grep over the
 	// learner's files (always — the same read-only set the teacher and
@@ -199,7 +202,9 @@ export function practiceTools(ctx: PracticeToolContext, gate: PracticeGate = cre
 	// keys; demo/visual stay teach-only), and
 	// the prober's map readers when the settings gate opened. None are
 	// toggle-filtered: problem/conclude are the session; these are
-	// exceptions the doctrine says to reach for rarely.
+	// exceptions the doctrine says to reach for rarely. python is the one
+	// exception: its switch means no model-written code runs, in any
+	// session. It gets no display context, so its figures never show.
 	const jobs = ctx.jobs ? jobTools(ctx.jobs) : null;
 	// healToolRecord (owner, 2026-10-09 — the whitehead generalization):
 	// the standard argument heal over the WHOLE registry. problem/conclude
@@ -212,6 +217,7 @@ export function practiceTools(ctx: PracticeToolContext, gate: PracticeGate = cre
 		ls: lsTool,
 		find: findTool,
 		grep: grepTool,
+		...filterEnabledTools({ python: createPythonTool() }, enabled),
 		...(jobs?.research ? { research: jobs.research } : {}),
 		...(jobs ? { pdf: jobs.pdf! } : {}),
 		...(ctx.graph ? proberGraphTools({ ...ctx.graph, chatId: ctx.chatId }) : {}),

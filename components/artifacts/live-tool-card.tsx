@@ -8,9 +8,10 @@ import type { ArtifactPartProps } from "@/src/core";
 import { tr } from "@/src/core";
 
 /** Tools whose input never reaches the DOM, not even while it streams:
- * the practice pose carries its hidden modelSolution. Plugin poses have
- * plugin-defined names, so they join by the host's part mark instead. */
-const PRIVATE_INPUT_TOOLS = new Set(["problem"]);
+ * the practice pose carries its hidden modelSolution; python, its code.
+ * Plugin poses have plugin-defined names, so they join by the host's part
+ * mark instead. */
+const PRIVATE_INPUT_TOOLS = new Set(["problem", "python"]);
 
 /**
  * The LIVE tool-input card (owner, streaming round 2026-10-01): what a
