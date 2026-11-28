@@ -28,9 +28,22 @@ function lifecycleFixture() {
 			stdout: new EventEmitter(), stderr: new EventEmitter(),
 			kill: () => { killed.push(id); owner.alive = false; proc.exitCode = 0; return true; },
 		});
+		/** Attached guard sessions (the request filter's CDP sessions). */
+		const guards = new Set<EventEmitter>();
+		const browserTarget = { createCDPSession: async () => {
+			const session = Object.assign(new EventEmitter(), {
+				send: async (method: string) => {
+					if (method === "Fetch.enable") guarded = true;
+					if (method === "Fetch.disable") guarded = false;
+				},
+				detach: async () => { guards.delete(session); },
+			});
+			guards.add(session);
+			return session;
+		} };
 		const page = Object.assign(new EventEmitter(), {
 			target: () => ({ type: () => "page" }), url: () => "about:blank",
-			setRequestInterception: async (enabled: boolean) => { guarded = enabled; },
+			browser: () => ({ target: () => browserTarget }),
 			setContent: async () => {
 				assert.equal(owner.alive, true);
 				assert.equal(guarded, true);
@@ -48,7 +61,9 @@ function lifecycleFixture() {
 			return [page];
 		} } as unknown as Browser;
 		const handshake = () => proc.stdout.emit("data", Buffer.from(`BROWSER_SERVICE_CDP ${46000 + id}\n`));
-		return { id, owner, proc, page, browser, handshake, guarded: () => guarded };
+		/** Attached guards still filtering requests (the old page "request" listener). */
+		const liveGuards = () => [...guards].filter((session) => session.listenerCount("Fetch.requestPaused") > 0).length;
+		return { id, owner, proc, page, browser, handshake, guarded: () => guarded, liveGuards };
 	}
 	mock.method(childProcess, "spawn", (() => {
 		const helper = makeHelper(helpers.length + 1);
@@ -104,11 +119,11 @@ it("a queued production demo acquires a fresh helper after the active helper can
 		assert.deepEqual(fixture.killed, [1]);
 		assert.equal(original.owner.alive, false, "the unretired original helper is discarded");
 		assert.equal(original.guarded(), true);
-		assert.equal(original.page.listenerCount("request"), 1, "guard remains until the failed helper is killed");
+		assert.equal(original.liveGuards(), 1, "guard remains until the failed helper is killed");
 		assert.equal(fixture.helpers.length, 2);
 		assert.equal(fixture.helpers[1]!.owner.alive, true);
 		assert.equal(fixture.helpers[1]!.guarded(), false);
-		assert.equal(fixture.helpers[1]!.page.listenerCount("request"), 0);
+		assert.equal(fixture.helpers[1]!.liveGuards(), 0);
 	} finally { fixture.dispose(); }
 });
 
@@ -133,10 +148,10 @@ it("concurrent cold-start production demos cannot replace the helper whose retir
 		assert.deepEqual(fixture.killed, [1], "never kill a later helper instead of the failed document's owner");
 		assert.equal(original.owner.alive, false, "no original unretired helper remains alive");
 		assert.equal(original.guarded(), true);
-		assert.equal(original.page.listenerCount("request"), 1);
+		assert.equal(original.liveGuards(), 1);
 		assert.equal(fixture.helpers.length, 2);
 		assert.equal(fixture.helpers[1]!.owner.alive, true);
 		assert.equal(fixture.helpers[1]!.guarded(), false);
-		assert.equal(fixture.helpers[1]!.page.listenerCount("request"), 0);
+		assert.equal(fixture.helpers[1]!.liveGuards(), 0);
 	} finally { fixture.dispose(); }
 });
