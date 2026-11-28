@@ -55,7 +55,9 @@ import { truncateGrepLine } from "../tools/fs-shared.ts";
  * helper's Pyodide sandbox (headless.runPython, svg mode). When exactly one
  * matplotlib figure is left open, its SVG becomes the current SVG as
  * write_svg would set it, and the same render-and-look loop follows. Image
- * and PDF modes never offer it: their placement protocol stays strict.
+ * and PDF modes never offer it: their placement protocol stays strict. Nor
+ * does a job whose runtime files are missing; a sandbox that fails mid-job
+ * answers with one fixed sentence.
  */
 
 export interface VisualMakerInput {
@@ -86,7 +88,17 @@ export interface VisualMakerOptions {
 	chatId?: string;
 }
 
-/** Only where run_python is offered (ordinary figures, never annotations). */
+const WORKFLOW = `Workflow: plan the coordinate space (viewBox + margins, nothing touching the edges) → write_svg →
+render_svg → LOOK critically → fix (edit_svg for one-spot fixes, write_svg otherwise) and re-render
+until correct and clean. Never finish without having looked at a render of your FINAL SVG.`;
+
+/** Only where run_python is offered (ordinary figures with the runtime
+ *  present, never annotations): this workflow and the tool's bullet. */
+const PYTHON_WORKFLOW = `Workflow: for anything computed, write the code and run_python; otherwise plan the coordinate space
+(viewBox + margins, nothing touching the edges) → write_svg. Then render_svg → LOOK critically → fix
+(re-run the code, edit_svg for one-spot fixes, write_svg otherwise) and re-render until correct and
+clean. Never finish without having looked at a render of your FINAL SVG.`;
+
 const RUN_PYTHON_TOOL = `- run_python({ code }) — run Python (numpy, matplotlib, sympy) in an isolated sandbox: no network, nothing kept between calls. If the code leaves exactly one matplotlib figure open, it becomes your current SVG (as if you had called write_svg); render_svg and look at it as usual. Printed output comes back as text. Use it for anything whose coordinates must be computed — function and data plots, contour maps, optimization paths — never type computed coordinates by hand. To change a computed figure, change the code and run it again; edit_svg is for one-spot touch-ups. Chinese labels render; the font is preset, so never set fonts.`;
 
 const instructions = (python: boolean) => `You are a visual maker — a diagram author + renderer for precise, spatial figures. You
@@ -116,9 +128,7 @@ says nothing about whether the geometry is right or the picture is readable. Whe
 - Is anything clipped by the viewBox, too small to read, or cramped?
 - Would a learner instantly read the intended idea from this picture alone?
 
-Workflow: plan the coordinate space (viewBox + margins, nothing touching the edges) → write_svg →
-render_svg → LOOK critically → fix (edit_svg for one-spot fixes, write_svg otherwise) and re-render
-until correct and clean. Never finish without having looked at a render of your FINAL SVG.
+${python ? PYTHON_WORKFLOW : WORKFLOW}
 
 SVG requirements:
 - A complete <svg> with explicit width/height AND a matching viewBox.
@@ -228,8 +238,13 @@ const LOOK_MESSAGE =
 	"Here is the current render of your SVG — inspect it critically (geometry, labels, clipping, readability):";
 const cropLookMessage = (width: number, height: number) =>
 	`Here is your crop (${width}×${height} px) — check it holds the whole figure the brief names, with nothing cut off:`;
-const UNLOOKED_FINISH_MESSAGE =
-	"You finished without looking at a render of your final SVG. Above is its render. If it is correct and clean, reply with just your notes; otherwise call write_svg with fixes and render again.";
+const unlookedFinishMessage = (python: boolean) =>
+	`You finished without looking at a render of your final SVG. Above is its render. If it is correct and clean, reply with just your notes; otherwise ${python ? "fix it (write_svg, edit_svg or run_python)" : "call write_svg with fixes"} and render again.`;
+/** run_python's whole result when the sandbox itself fails (owner,
+ *  2026-11-28): the details name local paths and developer commands, so
+ *  they go to the server log only. */
+const PYTHON_UNAVAILABLE =
+	"ERROR: Python is unavailable in this run. Draw what you can with write_svg, or say in your notes that the figure needs computation.";
 /** The harness's svg-mode answer when clean code left no figure open
  *  (python/harness.ts): a print-only run, not a failure. */
 const NO_OPEN_FIGURE = "svg mode needs exactly one open matplotlib figure; 0 are open.";
@@ -240,7 +255,10 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 	const pdf = input.pdf;
 	const maxIterations = opts.maxIterations;
 
-	const python = !input.image && !pdf;
+	// Without its runtime files, a job never sees Python at all (owner, 2026-11-28).
+	const pythonMissing = !input.image && !pdf ? headless.pythonUnavailableReason() : null;
+	if (pythonMissing) console.warn(`[visual-maker] run_python not offered: ${pythonMissing}`);
+	const python = !input.image && !pdf && !pythonMissing;
 	const tools = createVisualTools({ pdf: Boolean(pdf), python });
 	const toolDeclarations = Object.values(tools);
 	const engine = opts.engine ?? piEngineFor("visualMaker");
@@ -358,7 +376,7 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 						{
 							role: "user",
 							content: [
-								{ type: "text", text: [UNLOOKED_FINISH_MESSAGE, ...image.hints].join("\n") },
+								{ type: "text", text: [unlookedFinishMessage(python), ...image.hints].join("\n") },
 								{ type: "image", data: image.data, mimeType: image.mimeType },
 							],
 							timestamp: Date.now(),
@@ -463,9 +481,15 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 						run = await headless.runPython({ code, mode: "svg", signal: opts.abortSignal });
 					} catch (err) {
 						opts.abortSignal?.throwIfAborted();
-						run = failure(`The Python sandbox failed: ${err instanceof Error ? err.message : String(err)}`);
+						run = failure(`The Python sandbox failed: ${err instanceof Error ? err.message : String(err)}`, { unavailable: true });
 					}
 					opts.abortSignal?.throwIfAborted();
+					if (run.unavailable) {
+						console.warn(`[visual-maker] run_python: ${run.error}`);
+						opts.onActivity?.(tr("运行 Python：出错", "run_python: error"));
+						toolResults.push(toolText(call.id, call.name, PYTHON_UNAVAILABLE));
+						continue;
+					}
 					const svg = run.ok && run.figures.length === 1 ? run.figures[0] : undefined;
 					if (svg !== undefined) currentSvg = svg;
 					opts.onActivity?.(

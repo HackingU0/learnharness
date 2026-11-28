@@ -343,6 +343,7 @@ describe("runPythonOnPage", () => {
 		const result = await runPythonOnPage(fake.page, { code: "x", mode: "png", deadlineAt: inMs(5_000) }, noAssets);
 		assert.match(result.error!, /crashed/);
 		assert.equal(result.timedOut, undefined);
+		assert.equal(result.unavailable, undefined, "the code may have run it out of memory");
 		assert.ok(!fake.calls.includes("control Runtime.terminateExecution"));
 		assert.deepEqual(fake.calls.slice(-4), ["goto about:blank", "guard Fetch.disable", "guard detach", "control detach"]);
 	});
@@ -358,9 +359,12 @@ describe("runPythonOnPage", () => {
 		const failed = await runPythonOnPage(sandboxPage({ boot: new Error("could not load numpy: fetch failed") }).page, { code: "x", mode: "png", deadlineAt: inMs(5_000) }, noAssets);
 		assert.match(failed.error!, /^Python could not start: could not load numpy/);
 		assert.equal(failed.timedOut, undefined);
+		// The sandbox failed, not the code: the visual maker words this itself (owner, 2026-11-28).
+		assert.equal(failed.unavailable, true);
 		const slow = await runPythonOnPage(sandboxPage({ boot: "hang" }).page, { code: "x", mode: "png", deadlineAt: inMs(100) }, noAssets);
 		assert.equal(slow.timedOut, true);
 		assert.match(slow.error!, /while Python was starting/);
+		assert.equal(slow.unavailable, undefined, "a spent deadline is the time limit");
 	});
 
 	it("returns at once when the deadline passed in the queue", async () => {

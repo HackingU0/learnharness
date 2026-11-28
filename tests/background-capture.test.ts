@@ -41,6 +41,7 @@ const headless = {
 	available: () => true, unavailableReason: () => null,
 	runDemo: async () => { throw new Error("Unexpected browser operation"); },
 	runPython: async () => { throw new Error("Unexpected browser operation"); },
+	pythonUnavailableReason: () => null,
 	renderSvg: async () => fixturePng,
 	renderPdfPages: async (_file: string, pages: number[]) => pages.map((page) => ({ page, png: fixturePng })),
 };

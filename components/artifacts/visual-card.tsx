@@ -25,15 +25,16 @@ import { tr } from "@/src/core";
 
 /** The svg root's DECLARED width in px, when there is one — the natural
  *  size the card displays at instead of stretching to full width (owner,
- *  2026-10-07). %, em, "auto", or a missing attribute → null (the caller
- *  falls back to full-width). Pure. */
+ *  2026-10-07). pt counts 4/3 px, as the maker's render does (owner,
+ *  2026-11-28: matplotlib sizes in pt). %, em, "auto", or a missing
+ *  attribute → null (the caller falls back to full-width). Pure. */
 export function svgNaturalWidth(svg: string): number | null {
 	const m = /<svg\b[^>]*?\bwidth\s*=\s*["']([^"']+)["'][^>]*>/i.exec(svg);
 	if (!m) return null;
 	const value = m[1]!.trim();
-	const px = /^(\d+(?:\.\d+)?)(?:px)?$/i.exec(value);
+	const px = /^(\d+(?:\.\d+)?)(px|pt)?$/i.exec(value);
 	if (!px) return null;
-	const n = Number.parseFloat(px[1]!);
+	const n = Number.parseFloat(px[1]!) * (px[2]?.toLowerCase() === "pt" ? 4 / 3 : 1);
 	return Number.isFinite(n) && n > 0 ? n : null;
 }
 

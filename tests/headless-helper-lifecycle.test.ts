@@ -227,6 +227,9 @@ it("Python refuses when the helper cannot start, and never launches system Chrom
 		const result = await realHeadless.runPython({ code: "print(1)", mode: "png" });
 		assert.equal(result.ok, false);
 		assert.equal(result.error, "Python sandbox unavailable: the app's browser helper could not start.");
+		assert.equal(result.unavailable, true);
+		// Present runtime files: the visual maker offers run_python, and only a call finds the helper down.
+		assert.equal(realHeadless.pythonUnavailableReason(), null);
 		assert.equal(fixture.launches(), 0);
 		// Demos, by contrast, still fall back to system Chrome.
 		await assert.rejects(realHeadless.runDemo("<p>demo</p>", { settleMs: 0 }), /no system Chrome/);

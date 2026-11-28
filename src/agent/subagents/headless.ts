@@ -96,6 +96,9 @@ export interface HeadlessApi {
 	/** Run Python in the helper's sandbox page. Never throws for a Python
 	 * failure or an unavailable sandbox; rejects only when `signal` aborts. */
 	runPython(request: PythonRequest): Promise<PythonRunResult>;
+	/** Why Python cannot run at all — its runtime files are missing — or null.
+	 * Cheap, no launch; a failing helper shows only when a call runs. */
+	pythonUnavailableReason(): string | null;
 	/** Rasterize an SVG to a PNG buffer (for verify-by-looking). */
 	renderSvg(svg: string, opts?: RenderSvgOptions): Promise<Buffer>;
 	/** Render PDF pages to PNGs natively (pdfjs + Skia) for the pdf-reader. */
@@ -598,7 +601,7 @@ export async function runPythonOnPage(page: import("puppeteer-core").Page, reque
 			aborted = true;
 			return failure("The Python call was cancelled.");
 		}
-		if (phase === "boot" && Date.now() < deadlineAt) return failure(`Python did not start within ${PYTHON_BOOT_MS / 1000} s.`);
+		if (phase === "boot" && Date.now() < deadlineAt) return failure(`Python did not start within ${PYTHON_BOOT_MS / 1000} s.`, { unavailable: true });
 		return failure(`Time limit reached${phase === "boot" ? " while Python was starting" : ""}; Python was stopped.`, { timedOut: true });
 	};
 	// Dialogs stay dismissed until the document is retired: a timer the code
@@ -614,12 +617,12 @@ export async function runPythonOnPage(page: import("puppeteer-core").Page, reque
 			if ("value" in boot) {
 				const run = await raceWork(page.evaluate((source, format) => (window as unknown as PageRunner).__lhRun(source, format), code, mode), deadlineAt, signal, crash);
 				result = "value" in run ? readPageAnswer(run.value, mode)
-					: "error" in run ? failure(`The Python sandbox failed: ${errorText(run.error)}`)
+					: "error" in run ? failure(`The Python sandbox failed: ${errorText(run.error)}`, { unavailable: true })
 					: stopped(run.stop, "run");
-			} else result = "error" in boot ? failure(`Python could not start: ${errorText(boot.error)}`) : stopped(boot.stop, "boot");
+			} else result = "error" in boot ? failure(`Python could not start: ${errorText(boot.error)}`, { unavailable: true }) : stopped(boot.stop, "boot");
 		} catch (error) {
 			if (error instanceof IsolatedPageCleanupError) throw error;
-			result = failure(`The Python sandbox failed: ${errorText(error)}`);
+			result = failure(`The Python sandbox failed: ${errorText(error)}`, { unavailable: true });
 		}
 		// Always terminate, then retire. Terminating an idle page is harmless,
 		// and it stops timers the code left behind, which would fail retirement.
@@ -647,7 +650,7 @@ async function runPython({ code, mode, deadlineMs = PYTHON_DEADLINE_MS, signal }
 	const deadlineAt = Date.now() + deadlineMs;
 	const { vendor, server } = productionVendor();
 	const missing = missingRuntime(vendor);
-	if (missing) return failure(`Python sandbox unavailable: ${missing}.`);
+	if (missing) return failure(`Python sandbox unavailable: ${missing}.`, { unavailable: true });
 	let begin!: () => void;
 	const begun = new Promise<void>((resolve) => { begin = resolve; });
 	let gaveUp = false;
@@ -665,24 +668,36 @@ async function runPython({ code, mode, deadlineMs = PYTHON_DEADLINE_MS, signal }
 		return failure("Time limit reached while waiting for the Python sandbox.", { timedOut: true });
 	}
 	try {
-		return (await job)?.value ?? failure("Python sandbox unavailable: the app's browser helper could not start.");
+		return (await job)?.value ?? failure("Python sandbox unavailable: the app's browser helper could not start.", { unavailable: true });
 	} catch (error) {
 		if (signal?.aborted) throw error;
 		// The helper was killed for the next job; this call's outcome stands.
 		if (error instanceof PythonCleanupError) return error.result;
-		return failure(`Python sandbox unavailable: ${errorText(error)}`);
+		return failure(`Python sandbox unavailable: ${errorText(error)}`, { unavailable: true });
 	}
 }
 
 // ─── SVG rasterization ───────────────────────────────────────────────────────
 
+/** The longer side of a render, in px (owner, 2026-11-28): resvg renders in
+ *  the server process, and a computed figure's size is the model's choice. */
+const MAX_RENDER_SIDE = 4096;
+
+/** The declared size, pt at 4/3 px as the card shows it (owner, 2026-11-28:
+ *  matplotlib sizes in pt), else 900×700; scaled down to MAX_RENDER_SIDE.
+ *  Render-only: the stored SVG never changes. */
 function svgViewport(svg: string, opts: RenderSvgOptions): { width: number; height: number } {
-	if (opts.width && opts.height) return { width: opts.width, height: opts.height };
-	const width = Number(svg.match(/\bwidth\s*=\s*"?(\d+(?:\.\d+)?)/)?.[1]);
-	const height = Number(svg.match(/\bheight\s*=\s*"?(\d+(?:\.\d+)?)/)?.[1]);
+	const length = (m: RegExpMatchArray | null, fallback: number) => {
+		const n = Number(m?.[1]) * (m?.[2] ? 4 / 3 : 1);
+		return Number.isFinite(n) && n > 0 ? n : fallback;
+	};
+	const width = opts.width && opts.height ? opts.width : length(svg.match(/\bwidth\s*=\s*"?(\d+(?:\.\d+)?)(pt)?/i), 900);
+	const height = opts.width && opts.height ? opts.height : length(svg.match(/\bheight\s*=\s*"?(\d+(?:\.\d+)?)(pt)?/i), 700);
+	const long = Math.max(width, height);
+	if (long <= MAX_RENDER_SIDE) return { width: Math.ceil(width), height: Math.ceil(height) };
 	return {
-		width: Math.ceil(Number.isFinite(width) && width > 0 ? width : 900),
-		height: Math.ceil(Number.isFinite(height) && height > 0 ? height : 700),
+		width: Math.max(1, Math.floor((width * MAX_RENDER_SIDE) / long)),
+		height: Math.max(1, Math.floor((height * MAX_RENDER_SIDE) / long)),
 	};
 }
 
@@ -761,11 +776,13 @@ async function renderSvg(svg: string, opts: RenderSvgOptions = {}): Promise<Buff
 	// handling, never executable browser markup or a system Chrome fallback.
 	const { width } = svgViewport(svg, opts);
 	const { Resvg } = await import("@resvg/resvg-js");
-	const resvg = new Resvg(opts.nativeOnly ? svg : svgImageSource(svg), {
-		fitTo: { mode: "width", value: width },
-		font: { loadSystemFonts: true },
-		background: "#ffffff",
-	});
+	const source = opts.nativeOnly ? svg : svgImageSource(svg);
+	const resvgAt = (fitTo: { mode: "width" | "height"; value: number }) =>
+		new Resvg(source, { fitTo, font: { loadSystemFonts: true }, background: "#ffffff" });
+	let resvg = resvgAt({ mode: "width", value: width });
+	// A viewBox that disagrees with the declared size decides the height:
+	// hold that side to the cap too, before render() allocates the canvas.
+	if ((width * resvg.height) / resvg.width > MAX_RENDER_SIDE) resvg = resvgAt({ mode: "height", value: MAX_RENDER_SIDE });
 	return providerSafePng(resvg.render().asPng());
 }
 
@@ -938,6 +955,7 @@ export const realHeadless: HeadlessApi = {
 	},
 	runDemo,
 	runPython,
+	pythonUnavailableReason: () => missingRuntime(productionVendor().vendor),
 	renderSvg,
 	renderPdfPages,
 };

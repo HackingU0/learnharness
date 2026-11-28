@@ -15,6 +15,17 @@ text is `licenses/MPL-2.0.txt`, which is Pyodide's own `LICENSE` at tag 314.0.8.
 files is available at https://github.com/pyodide/pyodide/tree/314.0.8. Pyodide contains CPython 3.14.2
 (https://github.com/python/cpython/tree/v3.14.2) compiled to WebAssembly with Emscripten 5.0.3.
 
+## CPython 3.14.2 — PSF License Version 2
+
+`pyodide.asm.wasm` and `python_stdlib.zip` contain CPython 3.14.2, Copyright (c) 2001 Python Software
+Foundation; All Rights Reserved. Its license is `licenses/CPython-LICENSE.txt`, which is CPython's own
+`LICENSE` at tag v3.14.2, unmodified.
+
+CPython incorporates third-party code under other licenses, among them expat, libffi, zlib, libmpdec and
+mimalloc. CPython's notices for that code are in `licenses/CPython-incorporated-software.rst`, which is
+CPython's `Doc/license.rst` at tag v3.14.2, unmodified (its section "Licenses and Acknowledgements for
+Incorporated Software").
+
 ## Python packages
 
 The wheels in `pyodide/` are the Pyodide 314.0.8 builds named in its `pyodide-lock.json`, unmodified and

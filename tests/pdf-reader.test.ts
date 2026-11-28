@@ -44,6 +44,7 @@ function fakeHeadless(rendered: { pages: number[] } = { pages: [] }): HeadlessAp
 		runPython: async () => {
 			throw new Error("unused");
 		},
+		pythonUnavailableReason: () => null,
 		renderSvg: async () => {
 			throw new Error("unused");
 		},
@@ -232,6 +233,7 @@ describe("pdf-reader loop (faux engine)", () => {
 					runPython: async () => {
 						throw new Error("unused");
 					},
+					pythonUnavailableReason: () => null,
 					renderSvg: async () => {
 						throw new Error("unused");
 					},

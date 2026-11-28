@@ -20,7 +20,7 @@ function helperFixture(connected = true, channel = true, switches: Record<string
 	const appReady = new Promise<void>((resolve) => { allowAppReady = resolve; });
 	let allowReadiness!: () => void;
 	const readiness = new Promise<void>((resolve) => { allowReadiness = resolve; });
-	const state = { quits: 0, exits: [] as number[], windows: 0, readinessCalls: 0, stdinReads: 0, signal: undefined as AbortSignal | undefined, permissionsAtWindow: false, downloadsAtWindow: false, paths: [] as [string, string][], appended: [] as string[][] };
+	const state = { quits: 0, exits: [] as number[], windows: 0, readinessCalls: 0, stdinReads: 0, signal: undefined as AbortSignal | undefined, permissionsAtWindow: false, downloadsAtWindow: false, policiesAtLoad: [] as string[], paths: [] as [string, string][], appended: [] as string[][] };
 	const logs: string[] = [];
 	const errors: string[] = [];
 	// Match Electron 44's Windows override, not a native pipe.
@@ -40,7 +40,11 @@ function helperFixture(connected = true, channel = true, switches: Record<string
 	});
 	type OpenHandler = (details: { url: string }) => object;
 	const openHandlers: OpenHandler[] = [];
-	const webContents = () => ({ setWindowOpenHandler(handler: OpenHandler) { openHandlers.push(handler); } });
+	const webrtcPolicies: string[] = [];
+	const webContents = () => ({
+		setWindowOpenHandler(handler: OpenHandler) { openHandlers.push(handler); },
+		setWebRTCIPHandlingPolicy(policy: string) { webrtcPolicies.push(policy); },
+	});
 	const permissions: {
 		request?: (contents: unknown, permission: string, callback: (granted: boolean) => void) => void;
 		check?: (contents: unknown, permission: string) => boolean;
@@ -60,7 +64,10 @@ function helperFixture(connected = true, channel = true, switches: Record<string
 			// Electron announces a window's webContents while constructing it.
 			app.emit("web-contents-created", {}, this.webContents);
 		}
-		async loadURL(url: string) { assert.equal(url, "about:blank"); }
+		async loadURL(url: string) {
+			assert.equal(url, "about:blank");
+			state.policiesAtLoad = [...webrtcPolicies];
+		}
 	}
 	const net = {
 		createServer: () => {
@@ -89,7 +96,7 @@ function helperFixture(connected = true, channel = true, switches: Record<string
 		console: { log: (line: string) => logs.push(line), error: (...parts: unknown[]) => errors.push(parts.join(" ")) },
 	}, { filename: mainFile });
 	return {
-		state, logs, errors, stdin, process, allowAppReady, allowReadiness, app, webContents, openHandlers, permissions, downloads,
+		state, logs, errors, stdin, process, allowAppReady, allowReadiness, app, webContents, openHandlers, webrtcPolicies, permissions, downloads,
 		disconnect() { process.connected = false; process.emit("disconnect"); },
 	};
 }
@@ -191,6 +198,18 @@ describe("browser-service IPC-owned lifetime", () => {
 		let prevented = 0;
 		helper.downloads.emit("will-download", { preventDefault() { prevented++; } }, {}, {});
 		assert.equal(prevented, 1);
+	});
+
+	// Owner decision 2026-11-28: CSP cannot stop WebRTC (Electron 44 ignores
+	// `webrtc 'block'`), so every helper page sends no UDP. TURN over TCP remains.
+	it("keeps WebRTC off UDP on every page, before its first load", async () => {
+		const helper = helperFixture();
+		helper.allowAppReady();
+		await turn();
+		assert.equal(helper.state.windows, 1);
+		assert.deepEqual(helper.state.policiesAtLoad, ["disable_non_proxied_udp"], "the helper page's own webContents, before about:blank loads");
+		helper.app.emit("web-contents-created", {}, helper.webContents());
+		assert.deepEqual(helper.webrtcPolicies, ["disable_non_proxied_udp", "disable_non_proxied_udp"], "and any later one");
 	});
 
 	it("fails closed without both a connected IPC channel and connection state", async () => {
