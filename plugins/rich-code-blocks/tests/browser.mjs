@@ -355,6 +355,26 @@ C \arrow[r,"k"'] & D
   assert.equal(await page.evaluate(() => window.pwned), undefined);
   assert.ok((await render('after-genuine-error', 'tikz', freeBody + '\n% fresh worker')).svg);
   await page.screenshot({ path: path.join(evidence, 'tikz-healing-and-diagnostics.png'), fullPage: true });
+  // Bundled additions: bold math (nested scripts reach the 5pt size) used to
+  // stall until the deadline; bm and these PGFPlots libraries were missing.
+  const plot = (library, body) => String.raw`\usepackage{pgfplots}\pgfplotsset{compat=1.16}\usepgfplotslibrary{${library}}\begin{document}\begin{tikzpicture}${body}\end{tikzpicture}\end{document}`;
+  const additionsProof = [];
+  for (const [id, source] of [
+    ['bold-math', String.raw`\begin{document}\begin{tikzpicture}\node {$\boldsymbol{\theta}_{\boldsymbol{t}_{k}}$};\node[font=\boldmath] at (0,-1) {$x_{y_{z}}$};\end{tikzpicture}\end{document}`],
+    ['bm-package', String.raw`\usepackage{bm}\begin{document}\begin{tikzpicture}\node {$\bm{x}^\top\bm{W}\bm{\theta}_{\bm{t}_{\bm{k}}}$};\end{tikzpicture}\end{document}`],
+    ['bold-math-unscanned-preamble', String.raw`\usepackage{amsmath}\def\vtheta{\boldsymbol{\theta}}\begin{document}\begin{tikzpicture}\node {$\vtheta_{\vtheta_{\vtheta}}$};\end{tikzpicture}\end{document}`],
+    ['fillbetween-library', plot('fillbetween', String.raw`\begin{axis}\addplot[name path=f,domain=0:2]{x^2};\addplot[name path=g,domain=0:2]{x};\addplot[blue!20] fill between[of=f and g];\end{axis}`)],
+    ['groupplots-library', plot('groupplots', String.raw`\begin{groupplot}[group style={group size=2 by 1}]\nextgroupplot\addplot{x};\nextgroupplot\addplot{x^2};\end{groupplot}`)],
+    ['polar-library', plot('polar', String.raw`\begin{polaraxis}\addplot[domain=0:360,samples=73]{1+cos(x)};\end{polaraxis}`)],
+    ['statistics-library', plot('statistics', String.raw`\begin{axis}\addplot+[boxplot] table[row sep=\\,y index=0] {1\\2\\3\\4\\10\\};\end{axis}`)],
+  ]) {
+    const result = await render(id, 'tikz', source);
+    assert.ok(result.svg && result.width > 0 && result.height > 0, `${id}: ${JSON.stringify(result)}`);
+    const fonts = await page.evaluate(id => [...new Set([...document.getElementById(id).querySelectorAll('svg text[font-family]')].map(node => node.getAttribute('font-family')))], id);
+    if (['bold-math', 'bm-package', 'bold-math-unscanned-preamble'].includes(id)) assert.ok(fonts.includes('rich-code-blocks-font-cmmib6'), `${id}: 5pt bold scripts use the scaled 6pt font: ${fonts}`);
+    additionsProof.push({ id, ms: Math.round(result.ms), paths: result.paths, fonts });
+  }
+  await page.screenshot({ path: path.join(evidence, 'tikz-bundled-additions.png'), fullPage: true });
   const dirty = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 100" onload="window.pwned=1"><script>window.pwned=2</script><style>@import url(https://example.invalid/a.css);</style><foreignObject><div xmlns="http://www.w3.org/1999/xhtml">bad</div></foreignObject><image href="https://example.invalid/x.png"/><a href="javascript:alert(1)"><text>link</text></a><animate attributeName="x"/><defs><path id="shape" d="M0 0L10 10"/></defs><use xlink:href="#shape"/><use href="https://example.invalid/a.svg#x"/><path d="M0 0L2 2" onclick="window.pwned=3" style="fill:url(https://example.invalid/f);stroke:red;filter:url(https://example.invalid/filter)"/><text font-family="cmr10" style="font-size:12px;position:fixed">safe &lt;script&gt;</text></svg>`;
   const sanitized = await page.evaluate(dirty => {
     const svg=sanitizeSvg(dirty,'Safety fixture');document.body.append(svg);
@@ -409,7 +429,7 @@ C \arrow[r,"k"'] & D
   assert.equal(await page.evaluate(() => host.mounts.size), 0);
   assert.deepEqual(errors, []); assert.deepEqual(consoleErrors, []);
   assert.ok(network.every(url => url.startsWith(base + '/') || url.startsWith('data:')), `Unexpected network: ${network.filter(url => !url.startsWith(base + '/'))}`);
-  const report = { timings, authoringProof, healingProof, diagnostic, chemicalLabels, sizingProof, wideProof, inkProof, switchedInk, overrideInk, paletteProof, initialColors, textColors, referenceProof, cachedMs: cached.ms, timeout, heartbeatTicks: ticks, recoveredMs: recovered.ms, fontProof, requests, network, errors, consoleErrors };
+  const report = { timings, authoringProof, healingProof, additionsProof, diagnostic, chemicalLabels, sizingProof, wideProof, inkProof, switchedInk, overrideInk, paletteProof, initialColors, textColors, referenceProof, cachedMs: cached.ms, timeout, heartbeatTicks: ticks, recoveredMs: recovered.ms, fontProof, requests, network, errors, consoleErrors };
   fs.writeFileSync(path.join(evidence, "report.json"), JSON.stringify(report, null, 2));
-  console.log(JSON.stringify({ evidence, timings: Object.fromEntries(Object.entries(timings).map(([name,result])=>[name,Math.round(result.ms)])), cachedMs: Math.round(cached.ms), timeoutMs: Math.round(timeout.ms), heartbeatTicks: ticks, recoveredMs: Math.round(recovered.ms), bundledFontRequests: fontProof.requests.length, requests: requests.length, pageErrors: errors.length }, null, 2));
+  console.log(JSON.stringify({ evidence, timings: Object.fromEntries(Object.entries(timings).map(([name,result])=>[name,Math.round(result.ms)])), additions: additionsProof, cachedMs: Math.round(cached.ms), timeoutMs: Math.round(timeout.ms), heartbeatTicks: ticks, recoveredMs: Math.round(recovered.ms), bundledFontRequests: fontProof.requests.length, requests: requests.length, pageErrors: errors.length }, null, 2));
 } finally { await browser?.close(); await new Promise(resolve => server.close(resolve)); }
