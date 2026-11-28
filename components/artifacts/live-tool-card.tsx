@@ -7,6 +7,10 @@ import { toolActivityLabel } from "@/src/core";
 import type { ArtifactPartProps } from "@/src/core";
 import { tr } from "@/src/core";
 
+/** Tools whose input never reaches the DOM, not even while it streams:
+ * the practice pose carries its hidden modelSolution. */
+const PRIVATE_INPUT_TOOLS = new Set(["problem"]);
+
 /**
  * The LIVE tool-input card (owner, streaming round 2026-10-01): what a
  * tool call looks like while the agent WRITES it. A tool part sits in
@@ -14,9 +18,10 @@ import { tr } from "@/src/core";
  * input-available to tool_execution_end), so this card IS the working
  * state — spinner + shimmered activity label in the header (the retired
  * transcript bottom line's text, same recipe as the thinking row), and
- * the streaming input itself watchable on expand. The moment the call
- * settles, the part re-renders through the artifact registry and the
- * quiet settled card replaces this one.
+ * the streaming input itself watchable on expand — except for
+ * PRIVATE_INPUT_TOOLS, whose card is the spinner + label alone. The
+ * moment the call settles, the part re-renders through the artifact
+ * registry and the quiet settled card replaces this one.
  *
  * The one working-state grammar everywhere (owner): Braille spinner +
  * Shimmer(duration 1) — the thinking row, this card, the sidebar row.
@@ -31,6 +36,19 @@ interface StreamingToolPart {
 export function LiveToolCard({ part }: ArtifactPartProps) {
 	const p = part as StreamingToolPart;
 	const tool = p.type.replace(/^tool-/, "");
+	const status = <>
+		<BrailleSpinner label={tr(`${toolActivityLabel(tool)} — 进行中`, `${toolActivityLabel(tool)} — live`)} />
+		<Shimmer duration={1} className="text-xs">
+			{toolActivityLabel(tool)}
+		</Shimmer>
+	</>;
+	if (PRIVATE_INPUT_TOOLS.has(tool)) {
+		return (
+			<div data-testid="live-tool-card" data-tool={tool} className="my-1 flex w-full max-w-2xl select-none items-center gap-2 text-xs text-muted-foreground">
+				{status}
+			</div>
+		);
+	}
 	const inp = (p.input ?? {}) as Record<string, unknown>;
 	// The headline argument (ToolCallCard's rule, shown as given): path for
 	// read/ls, pattern for find/grep, session for list_propositions.
@@ -48,10 +66,7 @@ export function LiveToolCard({ part }: ArtifactPartProps) {
 			className="group my-1 w-full max-w-2xl select-none"
 		>
 			<summary className="flex cursor-pointer list-none items-center gap-2 text-xs text-muted-foreground [&::-webkit-details-marker]:hidden">
-				<BrailleSpinner label={tr(`${toolActivityLabel(tool)} — 进行中`, `${toolActivityLabel(tool)} — live`)} />
-				<Shimmer duration={1} className="text-xs">
-					{toolActivityLabel(tool)}
-				</Shimmer>
+				{status}
 				{arg && <span className="truncate">{arg}</span>}
 				<ChevronRight className="size-3 shrink-0 opacity-50 transition-transform group-open:rotate-90" />
 			</summary>
