@@ -339,8 +339,8 @@ export type MessageResponseProps = ComponentProps<typeof Streamdown>;
 // on separate lines for display. transformMathDelimiters stays as the
 // compatibility reader for old \(...\)/\[...\] content; its two-dollar
 // output remains valid alongside native single-dollar math. It also fences
-// two column-0 `$$` shapes models write (a one-line `$$…$$`, content on the
-// opener line).
+// the column-0 `$$` shapes models write (a one-line `$$…$$`, content on the
+// opener line, a closer on the last content line).
 //
 // remark-breaks rides in the cjk plugin's remarkPluginsAfter slot (public
 // PluginConfig API): Streamdown's bare `remarkPlugins` PROP would REPLACE the

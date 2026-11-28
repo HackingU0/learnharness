@@ -26,6 +26,7 @@ for (const [name, surface] of Object.entries(surfaces)) describe(`streaming math
 		["$$a<b$$", "a<b"],
 		["$$\na<b\n$$", "a<b"],
 		["$$a<b\n$$", "a<b"],
+		["$$\na<b$$", "a<b"],
 		[String.raw`\(a<b\)`, "a<b"],
 		[String.raw`\[a<b\]`, "a<b"],
 		["$a</b$", "a</b"],

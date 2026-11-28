@@ -109,6 +109,13 @@ describe("math delimiter transform (pure unit)", () => {
 		assert.equal(transformMathDelimiters("$$ x = 1\ny = 2\n$$\n\nafter"), "$$\nx = 1\ny = 2\n$$\n\nafter");
 		for (const md of ["$$\nx = 1\n$$", "  $$x = 1\n  $$", "```\n$$x = 1\n$$\n```"]) assert.equal(transformMathDelimiters(md), md);
 	});
+
+	it("closes a bare column-0 $$ opener at a closer written on the content line", () => {
+		assert.equal(transformMathDelimiters("$$\nx = 1$$\n\nText\n\n$$\ny = 2\n$$"), "$$\nx = 1\n$$\n\nText\n\n$$\ny = 2\n$$");
+		assert.equal(transformMathDelimiters("$$\na \\\\\nb = 1 $$"), "$$\na \\\\\nb = 1 \n$$");
+		// Indented, content-opener and escaped-dollar shapes stay unsupported.
+		for (const md of ["  $$\n  x = 1$$", "$$a\nb$$", "$$\ncost \\$$"]) assert.equal(transformMathDelimiters(md), md);
+	});
 });
 
 describe("render — standard dollar math + legacy compatibility (streamdown + KaTeX)", () => {
@@ -167,6 +174,12 @@ describe("render — standard dollar math + legacy compatibility (streamdown + K
 	it("renders the content of a $$ opener line instead of an empty display", () => {
 		const html = render("$$x = 1\n$$");
 		assert.match(html, /data-tex="x = 1"/);
+	});
+
+	it("renders a closer written on the content line as display math, not raw source", () => {
+		const html = render("$$\nx = 1$$\n\nMore.");
+		assert.match(html, /katex-display"><span class="katex" data-tex="x = 1"/);
+		assert.ok(!html.includes("katex-error") && html.includes("<p>More.</p>"));
 	});
 
 	it("keeps dollar examples in inline code and code fences literal", () => {

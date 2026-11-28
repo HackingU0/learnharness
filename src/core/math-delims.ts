@@ -35,10 +35,11 @@ function replaceEscapedDollars(content: string): string {
 }
 
 /** Read old \(...\)/\[...\] syntax without touching literal content or
- * reparsing native math as Markdown. Native dollars pass through except two
+ * reparsing native math as Markdown. Native dollars pass through except
  * `$$` shapes starting at column 0 (indented math keeps the list policy
- * above): a line holding only `$$…$$` becomes a display block, and content
- * on an opener line moves below it instead of being swallowed as fence meta. */
+ * above): a line holding only `$$…$$` becomes a display block, content on
+ * an opener line moves below it instead of being swallowed as fence meta,
+ * and a closer written on the last content line gets its own line. */
 export function transformMathDelimiters(markdown: string): string {
 	let offset = 0;
 	return readContentSpans(markdown).map(span => {
@@ -46,7 +47,10 @@ export function transformMathDelimiters(markdown: string): string {
 		if (span.kind !== "math") return span.raw;
 		if (span.open === "$") return "$" + replaceEscapedDollars(span.body) + span.close;
 		if (span.open === "$$" && (start === 0 || markdown[start - 1] === "\n")) {
-			if (span.display) return /\S/.test(span.body.slice(0, span.body.indexOf("\n"))) ? `$$\n${span.body.trimStart()}${span.close}` : span.raw;
+			if (span.display) {
+				if (/\S/.test(span.body.slice(0, span.body.indexOf("\n")))) return `$$\n${span.body.trimStart()}${span.close}`;
+				return /\n[ \t]*$/.test(span.body) ? span.raw : `$$${span.body}\n${span.close}`;
+			}
 			const body = span.body.trim();
 			return body && !span.body.includes("\n") && /^[ \t]*(?:\r?\n|$)/.test(markdown.slice(offset)) ? `$$\n${body}\n$$` : span.raw;
 		}
