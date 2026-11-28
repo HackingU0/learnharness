@@ -203,7 +203,8 @@ async function browserProbe(puppeteer) {
 		assert.equal(await page.$("#increment"), null, "page state was not cleared");
 		assert.deepEqual(failures, [], "page reset console/page/network errors");
 		const listeners = ["request", "console", "pageerror", "requestfailed"].map(event => page.listenerCount(event));
-		const cdn = http.createServer((_request, response) => { response.setHeader("content-type", "text/javascript"); response.end("window.ownedDependency = 42;"); });
+		let workerHits = 0;
+		const cdn = http.createServer((request, response) => { if (request.url.includes("?worker=")) workerHits++; response.setHeader("content-type", "text/javascript"); response.setHeader("access-control-allow-origin", "*"); response.end("window.ownedDependency = 42;"); });
 		await new Promise(resolve => cdn.listen(0, "127.0.0.1", resolve));
 		try {
 			const url = `http://127.0.0.1:${cdn.address().port}/owned.js`;
@@ -212,6 +213,11 @@ async function browserProbe(puppeteer) {
 			});
 			assert.deepEqual(await good(), { consoleErrors: [], pageErrors: [], failedRequests: [], ok: true,
 				probeResult: { origin: "null", dependency: 42, button: true, previous: "undefined" } });
+			// Worker requests must reach the server too: per-page puppeteer interception
+			// stalled a data: worker's fetches silently while the run still said ok:true.
+			const worker = `data:text/javascript,${encodeURIComponent(`Promise.allSettled([0, 1, 2, 3, 4, 5, 6, 7].map(i => fetch("${url}?worker=" + i))).then(all => postMessage(all.filter(r => r.value?.ok).length))`)}`;
+			const workerRun = await runDemoOnPage(page, `<script>window.fetched = new Promise(done => { new Worker(${JSON.stringify(worker)}).onmessage = event => done(event.data); });</script>`, { settleMs: 20, probe: "window.fetched" });
+			assert.deepEqual({ ...workerRun, workerHits }, { consoleErrors: [], pageErrors: [], failedRequests: [], ok: true, probeResult: 8, workerHits: 8 });
 			const broken = await runDemoOnPage(page, '<script>window.previous = 1; console.error("owned console failure"); throw new Error("owned page failure")</script>', { settleMs: 20, probe: '(() => { throw new Error("owned probe failure") })()' });
 			assert.equal(broken.ok, false);
 			assert.ok(broken.consoleErrors.some(value => value.includes("owned console failure")));
@@ -225,8 +231,12 @@ async function browserProbe(puppeteer) {
 			assert.equal(page.url(), "about:blank");
 			assert.equal((await good()).ok, true, "clean reuse after load/page/probe failure");
 			assert.deepEqual(["request", "console", "pageerror", "requestfailed"].map(event => page.listenerCount(event)), listeners, "no production listeners survive retirement");
-		} finally { await new Promise(resolve => cdn.close(resolve)); }
-		console.log("[smoke-demo-runtime] actual production loader/demo: opaque origin, active file refusal, inline/CDN/probe/error behavior, guarded reset and failure/reuse passed (no Chrome fallback)");
+		} finally {
+			// The worker's parallel fetches can leave a preconnected socket that never
+			// sends a request; close() alone waits on it forever, so drop it too.
+			await new Promise(resolve => { cdn.close(resolve); cdn.closeAllConnections(); });
+		}
+		console.log("[smoke-demo-runtime] actual production loader/demo: opaque origin, active file refusal, inline/CDN/worker fetch/probe/error behavior, guarded reset and failure/reuse passed (no Chrome fallback)");
 	} catch (err) {
 		failed = true;
 		throw new Error(`browser-service probe failed at local CDP/browser interaction\n--- browser-service output ---\n${output}\n${errors}`, { cause: err });
