@@ -50,8 +50,18 @@ with the complete Apache-2.0 text for ColorBrewer (not merely its license URL).
   Copyright The LaTeX3 Project, David Carlisle and Frank Mittelbach. The file as
   distributed in TeX Live 2020 (`tools` package); its source `bm.dtx` is the same
   in both 2020 LaTeX releases, including the February release of the engine's
-  format. The complete Tools Bundle: https://ctan.org/pkg/latex-tools and
-  `required/tools` in https://github.com/latex3/latex2e
+  format.
+
+bm.sty, like the archive's upstream `array.sty` (v2.4l, 2019/08/31), may only be
+distributed together with a copy of the LaTeX Tools Bundle. The bundle therefore
+ships alongside both in `licenses/latex-tools/`: TeX Live 2020's
+`tools.source.tar.xz` (package `tools`, revision 56514) unchanged, its SHA-512
+being the one recorded in TeX Live 2020's final `texlive.tlpdb`, plus the
+bundle's `manifest.txt` and `tools-overview.tex` from the same revision's
+documentation; the typeset PDF manuals are left out. Its `bm.dtx` regenerates
+the shipped bm.sty byte for byte. Its `array.dtx` is v2.5c (2020/10/01), a later
+revision than the archive's `array.sty`. Upstream: https://ctan.org/pkg/latex-tools
+and `required/tools` in https://github.com/latex3/latex2e
 
 The GPL-3.0 text is `licenses/GPL-3.0.txt`; the complete LPPL-1.3c text is
 retained as `licenses/isomorphic-tikzjax-LICENSE`.
