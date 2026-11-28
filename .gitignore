@@ -16,6 +16,8 @@ real-data-extraction/
 dist/
 # Generated offline authoring-skill download (dev/build preparation).
 /public/plugin-authoring/
+# Pinned Pyodide runtime for the Python sandbox (npm run pyodide:setup).
+/vendor/pyodide/
 
 # Generated app-owned plugin packages and transactional staging.
 /core-plugins/

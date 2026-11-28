@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname } from "node:path";
+import * as path from "node:path";
 import { Readable } from "node:stream";
 import { describe, it } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
@@ -15,12 +15,12 @@ const mainFile = fileURLToPath(new URL("../electron/main.cjs", import.meta.url))
 const mainSource = readFileSync(mainFile, "utf8");
 const requireMain = createRequire(mainFile);
 
-function helperFixture(connected = true, channel = true, ports = [54321]) {
+function helperFixture(connected = true, channel = true, switches: Record<string, string> = {}, ports = [54321]) {
 	let allowAppReady!: () => void;
 	const appReady = new Promise<void>((resolve) => { allowAppReady = resolve; });
 	let allowReadiness!: () => void;
 	const readiness = new Promise<void>((resolve) => { allowReadiness = resolve; });
-	const state = { quits: 0, exits: [] as number[], windows: 0, readinessCalls: 0, stdinReads: 0, signal: undefined as AbortSignal | undefined, permissionsAtWindow: false, switches: [] as string[][] };
+	const state = { quits: 0, exits: [] as number[], windows: 0, readinessCalls: 0, stdinReads: 0, signal: undefined as AbortSignal | undefined, permissionsAtWindow: false, downloadsAtWindow: false, paths: [] as [string, string][], appended: [] as string[][] };
 	const logs: string[] = [];
 	const errors: string[] = [];
 	// Match Electron 44's Windows override, not a native pipe.
@@ -32,7 +32,10 @@ function helperFixture(connected = true, channel = true, ports = [54321]) {
 	});
 	Object.defineProperty(process, "stdin", { get() { state.stdinReads++; return stdin; } });
 	const app = Object.assign(new EventEmitter(), {
-		setName() {}, commandLine: { appendSwitch(...args: string[]) { state.switches.push(args); } }, whenReady: () => appReady,
+		setName() {}, commandLine: { appendSwitch(...args: string[]) { state.appended.push(args); }, hasSwitch: (name: string) => name in switches },
+		getPath: (name: string) => (assert.equal(name, "userData"), path.join("/home", "user", "LearnHarness")),
+		setPath(name: string, value: string) { state.paths.push([name, value]); },
+		whenReady: () => appReady,
 		quit() { state.quits++; }, exit(code: number) { state.exits.push(code); },
 	});
 	type OpenHandler = (details: { url: string }) => object;
@@ -42,15 +45,18 @@ function helperFixture(connected = true, channel = true, ports = [54321]) {
 		request?: (contents: unknown, permission: string, callback: (granted: boolean) => void) => void;
 		check?: (contents: unknown, permission: string) => boolean;
 	} = {};
+	const downloads = new EventEmitter();
 	const session = { defaultSession: {
 		setPermissionRequestHandler(handler: typeof permissions.request) { permissions.request = handler; },
 		setPermissionCheckHandler(handler: typeof permissions.check) { permissions.check = handler; },
+		on(event: string, handler: (...args: unknown[]) => void) { downloads.on(event, handler); },
 	} };
 	class FakeWindow {
 		webContents = webContents();
 		constructor() {
 			state.windows++;
 			state.permissionsAtWindow = permissions.request !== undefined && permissions.check !== undefined;
+			state.downloadsAtWindow = downloads.listenerCount("will-download") > 0;
 			// Electron announces a window's webContents while constructing it.
 			app.emit("web-contents-created", {}, this.webContents);
 		}
@@ -79,11 +85,11 @@ function helperFixture(connected = true, channel = true, ports = [54321]) {
 			: id === "node:net" ? net
 			: id === "./browser-service-readiness.cjs" ? { waitForBrowserService }
 			: requireMain(id),
-		process, __dirname: dirname(mainFile), AbortController,
+		process, __dirname: path.dirname(mainFile), AbortController,
 		console: { log: (line: string) => logs.push(line), error: (...parts: unknown[]) => errors.push(parts.join(" ")) },
 	}, { filename: mainFile });
 	return {
-		state, logs, errors, stdin, process, allowAppReady, allowReadiness, app, webContents, openHandlers, permissions,
+		state, logs, errors, stdin, process, allowAppReady, allowReadiness, app, webContents, openHandlers, permissions, downloads,
 		disconnect() { process.connected = false; process.emit("disconnect"); },
 	};
 }
@@ -126,12 +132,12 @@ describe("browser-service IPC-owned lifetime", () => {
 
 	// Owner decision 2026-11-28: Electron 44 ignores --remote-debugging-port=65535.
 	it("never hands DevTools port 65535: asks the kernel again", async () => {
-		const helper = helperFixture(true, true, [65535, 40000]);
+		const helper = helperFixture(true, true, {}, [65535, 40000]);
 		helper.allowAppReady();
 		await turn(); await turn();
 		helper.allowReadiness();
 		await turn();
-		assert.deepEqual(helper.state.switches, [["remote-debugging-port", "40000"]]);
+		assert.deepEqual(helper.state.appended, [["remote-debugging-port", "40000"]]);
 		assert.deepEqual(helper.logs, ["BROWSER_SERVICE_CDP 40000"]);
 		helper.disconnect();
 	});
@@ -143,6 +149,15 @@ describe("browser-service IPC-owned lifetime", () => {
 		assert.equal(helper.state.quits, 1);
 		assert.equal(helper.state.windows, 0);
 		assert.deepEqual(helper.logs, []);
+	});
+
+	it("keeps its Chromium profile out of the app's, unless the command line names one", () => {
+		const own = helperFixture();
+		// Set while the module loads: before app-ready creates the default session.
+		assert.deepEqual(own.state.paths, [["userData", path.join("/home", "user", "LearnHarness", "browser-service")]]);
+		assert.equal(own.state.windows, 0);
+		// The packaged smoke gate passes its scratch profile explicitly.
+		assert.deepEqual(helperFixture(true, true, { "user-data-dir": "/scratch/browser-profile" }).state.paths, []);
 	});
 
 	it("denies every window open and permission before its page exists", async () => {
@@ -164,6 +179,18 @@ describe("browser-service IPC-owned lifetime", () => {
 			assert.equal(helper.permissions.check?.({}, permission), false);
 		}
 		assert.deepEqual(granted, [false, false, false, false]);
+	});
+
+	it("cancels every download before its page exists, so no Save dialog can open", async () => {
+		const helper = helperFixture();
+		helper.allowAppReady();
+		await turn();
+		assert.equal(helper.state.windows, 1);
+		assert.equal(helper.state.downloadsAtWindow, true);
+		// A data: or blob: link with `download` reaches here without any request the guard sees.
+		let prevented = 0;
+		helper.downloads.emit("will-download", { preventDefault() { prevented++; } }, {}, {});
+		assert.equal(prevented, 1);
 	});
 
 	it("fails closed without both a connected IPC channel and connection state", async () => {

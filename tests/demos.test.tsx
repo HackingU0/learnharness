@@ -189,6 +189,9 @@ function noChromeHeadless(): HeadlessApi {
 		runDemo: async () => {
 			throw new Error("should not run");
 		},
+		runPython: async () => {
+			throw new Error("should not run");
+		},
 		renderSvg: async () => {
 			throw new Error("should not render");
 		},

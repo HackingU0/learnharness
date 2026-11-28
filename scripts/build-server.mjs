@@ -14,6 +14,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { validateCorePackages } from "./build-core-plugins.mjs";
 import { buildPluginAuthoring } from "./build-plugin-authoring.mjs";
+import { pyodideFiles } from "./setup-pyodide.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const STANDALONE = path.join(ROOT, ".next", "standalone");
@@ -113,6 +114,24 @@ for (const asset of [
 		console.error(`[build-server] prompt asset missing from the trace: ${asset}`);
 		process.exit(1);
 	}
+}
+
+// 4) The Python sandbox's runtime must ship whole (next.config.ts traces it):
+//    every file its lock names for the sandbox's packages, the fonts, the notices.
+try {
+	const traced = path.join(STANDALONE, "vendor");
+	const files = [
+		...Object.keys(pyodideFiles(path.join(traced, "pyodide"))).map((name) => path.join("pyodide", name)),
+		...fs.readdirSync(path.join(ROOT, "vendor", "fonts")).map((name) => path.join("fonts", name)),
+		"THIRD-PARTY.md",
+		path.join("licenses", "MPL-2.0.txt"),
+	];
+	const missing = files.filter((file) => !exists(path.join(traced, file)));
+	if (missing.length) throw new Error(`missing ${missing.join(", ")}`);
+} catch (error) {
+	console.error(`[build-server] REFUSING: the Python sandbox runtime is incomplete in the trace (${error.message}).`);
+	console.error("             Run npm run pyodide:setup, and check outputFileTracingIncludes in next.config.ts.");
+	process.exit(1);
 }
 
 console.log("[build-server] server payload ready:", STANDALONE);

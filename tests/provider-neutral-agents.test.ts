@@ -81,6 +81,7 @@ function fakeHeadless(renders: string[]): HeadlessApi {
 		available: () => true,
 		unavailableReason: () => null,
 		runDemo: async () => { throw new Error("unexpected demo"); },
+		runPython: async () => { throw new Error("unexpected demo"); },
 		renderSvg: async (svg) => {
 			assert.equal(svg, SVG);
 			renders.push("svg");

@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { EventEmitter } from "node:events";
+import * as fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
+import * as os from "node:os";
+import * as path from "node:path";
 import { setImmediate } from "node:timers/promises";
-import { it, mock } from "node:test";
+import { after, it, mock } from "node:test";
 import puppeteer, { type Browser } from "puppeteer-core";
+import { FONT_FILES } from "../src/agent/python/assets.ts";
 import { realHeadless } from "../src/agent/subagents/headless.ts";
 
 function deferred() {
@@ -18,7 +22,7 @@ function deferred() {
 function lifecycleFixture() {
 	const killed: number[] = [];
 	const spawned = deferred(), heldLoad = deferred(), releaseLoad = deferred();
-	let pauseHandshake = false, connections = 0;
+	let pauseHandshake = false, failSpawns = false, connections = 0, disconnects = 0, launches = 0;
 	const helpers: ReturnType<typeof makeHelper>[] = [];
 	function makeHelper(id: number) {
 		let liveDocument = false, guarded = false;
@@ -35,6 +39,7 @@ function lifecycleFixture() {
 				send: async (method: string) => {
 					if (method === "Fetch.enable") guarded = true;
 					if (method === "Fetch.disable") guarded = false;
+					if (method === "Target.getTargets") return { targetInfos: [{ targetId: `page-${id}`, type: "page" }] };
 				},
 				detach: async () => { guards.delete(session); },
 			});
@@ -56,10 +61,14 @@ function lifecycleFixture() {
 				liveDocument = false;
 			},
 		});
-		const browser = { pages: async () => {
-			if (!owner.alive) throw new Error(`dead helper ${id}: pages`);
-			return [page];
-		} } as unknown as Browser;
+		const browser = {
+			pages: async () => {
+				if (!owner.alive) throw new Error(`dead helper ${id}: pages`);
+				return [page];
+			},
+			// A client disconnect detaches every session it attached, the guard included.
+			disconnect: async () => { disconnects++; guards.clear(); },
+		} as unknown as Browser;
 		const handshake = () => proc.stdout.emit("data", Buffer.from(`BROWSER_SERVICE_CDP ${46000 + id}\n`));
 		/** Attached guards still filtering requests (the old page "request" listener). */
 		const liveGuards = () => [...guards].filter((session) => session.listenerCount("Fetch.requestPaused") > 0).length;
@@ -69,7 +78,8 @@ function lifecycleFixture() {
 		const helper = makeHelper(helpers.length + 1);
 		helpers.push(helper);
 		spawned.resolve();
-		if (!pauseHandshake) queueMicrotask(helper.handshake);
+		if (failSpawns) queueMicrotask(() => { helper.proc.exitCode = 1; helper.proc.emit("exit", 1); });
+		else if (!pauseHandshake) queueMicrotask(helper.handshake);
 		return helper.proc;
 	}) as unknown as typeof childProcess.spawn);
 	syncBuiltinESMExports();
@@ -82,9 +92,15 @@ function lifecycleFixture() {
 		const id = Number(new URL(options.browserWSEndpoint!).pathname.slice(1));
 		return helpers[id - 1]!.browser;
 	});
+	// The system-Chrome fallback; Python must never reach it.
+	mock.method(puppeteer, "launch", async () => {
+		launches++;
+		throw new Error("no system Chrome in this fixture");
+	});
 	return {
-		helpers, killed, spawned, heldLoad, releaseLoad, connections: () => connections,
+		helpers, killed, spawned, heldLoad, releaseLoad, connections: () => connections, disconnects: () => disconnects, launches: () => launches,
 		pauseHandshake() { pauseHandshake = true; },
+		failSpawns() { failSpawns = true; },
 		releaseHandshakes() { pauseHandshake = false; for (const helper of helpers) helper.handshake(); },
 		dispose() {
 			// Mark mocks dead before restoring spawn: the next test must not reuse
@@ -94,6 +110,18 @@ function lifecycleFixture() {
 		},
 	};
 }
+
+it("each job disconnects its own connection and leaves the one helper resident", { timeout: 5_000 }, async () => {
+	const fixture = lifecycleFixture();
+	try {
+		for (const html of ["<p>one</p>", "<p>two</p>", "<p>three</p>"]) assert.equal((await realHeadless.runDemo(html, { settleMs: 0 })).ok, true);
+		// A connection left open keeps receiving every later job's page events.
+		assert.equal(fixture.connections(), 3);
+		assert.equal(fixture.disconnects(), 3);
+		assert.equal(fixture.helpers.length, 1, "disconnect, never close: no respawn");
+		assert.deepEqual(fixture.killed, []);
+	} finally { fixture.dispose(); }
+});
 
 it("a queued production demo acquires a fresh helper after the active helper cannot retire", { timeout: 5_000 }, async () => {
 	const fixture = lifecycleFixture();
@@ -155,3 +183,53 @@ it("concurrent cold-start production demos cannot replace the helper whose retir
 		assert.equal(fixture.helpers[1]!.liveGuards(), 0);
 	} finally { fixture.dispose(); }
 });
+
+// runPython reads <cwd>/vendor (the packaged server's cwd is its standalone
+// dir). A stand-in vendor lets it reach the queue; no Pyodide is loaded here.
+const sandboxCwd = fs.mkdtempSync(path.join(os.tmpdir(), "lh-sandbox-cwd-"));
+for (const file of ["pyodide/pyodide.mjs", "pyodide/pyodide-lock.json", ...FONT_FILES.map((font) => `fonts/${font}`)]) {
+	fs.mkdirSync(path.dirname(path.join(sandboxCwd, "vendor", file)), { recursive: true });
+	fs.writeFileSync(path.join(sandboxCwd, "vendor", file), "stand-in");
+}
+after(() => fs.rmSync(sandboxCwd, { recursive: true, force: true }));
+async function inSandboxCwd(fn: () => Promise<void>): Promise<void> {
+	const original = process.cwd();
+	process.chdir(sandboxCwd);
+	try { await fn(); } finally { process.chdir(original); }
+}
+
+it("Python waiting behind a demo returns at its deadline, and its queued job never starts", { timeout: 5_000 }, () => inSandboxCwd(async () => {
+	const fixture = lifecycleFixture();
+	try {
+		assert.equal((await realHeadless.runDemo("<p>warm</p>", { settleMs: 0 })).ok, true);
+		fixture.helpers[0]!.owner.holdNextLoad = true;
+		const demo = realHeadless.runDemo("<p>holding the page</p>", { settleMs: 0 });
+		await fixture.heldLoad.promise;
+		const started = Date.now();
+		const result = await realHeadless.runPython({ code: "print(1)", mode: "png", deadlineMs: 150 });
+		const waited = Date.now() - started;
+		assert.ok(waited >= 140 && waited < 1_000, `returned after ${waited} ms`);
+		assert.equal(result.ok, false);
+		assert.equal(result.timedOut, true);
+		assert.match(result.error!, /waiting for the Python sandbox/);
+		fixture.releaseLoad.resolve();
+		assert.equal((await demo).ok, true);
+		// The abandoned job's turn passes without connecting or touching the page.
+		assert.equal((await realHeadless.runDemo("<p>after</p>", { settleMs: 0 })).ok, true);
+		assert.equal(fixture.connections(), 3, "warm, held and after; never the abandoned Python job");
+	} finally { fixture.dispose(); }
+}));
+
+it("Python refuses when the helper cannot start, and never launches system Chrome", { timeout: 5_000 }, () => inSandboxCwd(async () => {
+	const fixture = lifecycleFixture();
+	fixture.failSpawns();
+	try {
+		const result = await realHeadless.runPython({ code: "print(1)", mode: "png" });
+		assert.equal(result.ok, false);
+		assert.equal(result.error, "Python sandbox unavailable: the app's browser helper could not start.");
+		assert.equal(fixture.launches(), 0);
+		// Demos, by contrast, still fall back to system Chrome.
+		await assert.rejects(realHeadless.runDemo("<p>demo</p>", { settleMs: 0 }), /no system Chrome/);
+		assert.equal(fixture.launches(), 1);
+	} finally { fixture.dispose(); }
+}));

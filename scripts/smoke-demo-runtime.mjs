@@ -1,6 +1,7 @@
 /**
  * Import the demo dependency graph from ONLY a standalone payload. With --browser,
- * also drive the packaged app's own --browser-service (never system Chrome).
+ * also drive the packaged app's own --browser-service (never system Chrome): demo
+ * verification, and the Python sandbox on the payload's own vendor/ runtime.
  * No server, model, keys, installed app UI, or production diagnostic route needed.
  *
  * node scripts/smoke-demo-runtime.mjs --standalone <dir> --runtime <electron binary> [--browser]
@@ -54,7 +55,8 @@ export function verifyDemoRuntime(standalone, runtime = process.execPath, browse
 		const result = spawnSync(runtime, [fileURLToPath(import.meta.url), "--probe", path.resolve(standalone), ...(browser ? ["--browser"] : [])], {
 			cwd: home,
 			env: { ...probeEnv(process.env, home), ELECTRON_RUN_AS_NODE: "1" },
-			encoding: "utf8", timeout: 60_000, maxBuffer: 128 * 1024,
+			// Python boots cold four times, slower on shared CI runners.
+			encoding: "utf8", timeout: 240_000, maxBuffer: 128 * 1024,
 		});
 		if (result.status !== 0 || result.error) {
 			throw new Error(`demo runtime probe failed (${result.error?.message ?? result.status}):\n${result.stdout ?? ""}${result.stderr ?? ""}`);
@@ -139,7 +141,7 @@ export async function stopBrowserService(helper) {
 	}
 }
 
-async function browserProbe(puppeteer) {
+async function browserProbe(puppeteer, standalone) {
 	assert.ok(process.versions.electron, "--browser requires a packaged Electron --runtime binary");
 	const home = process.env.HOME;
 	const env = { ...process.env };
@@ -168,75 +170,13 @@ async function browserProbe(puppeteer) {
 			});
 		});
 		const info = await (await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(5000) })).json();
-		browser = await puppeteer.connect({ browserWSEndpoint: info.webSocketDebuggerUrl, defaultViewport: null, protocolTimeout: 10_000 });
+		// Production's bound; a cold Python boot on a slow runner needs more than 10 s.
+		browser = await puppeteer.connect({ browserWSEndpoint: info.webSocketDebuggerUrl, defaultViewport: null, protocolTimeout: 60_000 });
 		// Electron CDP has no Target.createTarget: use the helper's existing page.
 		const pages = await browser.pages();
 		const page = pages.find((candidate) => candidate.target().type() === "page");
 		assert.ok(page, "browser-service has no page target");
-		const failures = [];
-		page.on("console", (msg) => { if (msg.type() === "error") failures.push(msg.text()); });
-		page.on("pageerror", (err) => failures.push(String(err)));
-		page.on("requestfailed", (req) => failures.push(`failed request: ${req.url()}`));
-		// Import the actual production functions, not an independently implemented
-		// isolation recipe. Payload-only import tracing was checked separately.
-		const { tsImport } = await import("tsx/esm/api");
-		const { loadIsolatedPage, runDemoOnPage } = await tsImport("../src/agent/subagents/headless.ts", import.meta.url);
-		const cleanup = await loadIsolatedPage(page, '<!doctype html><meta charset="utf-8"><button id="increment">Increment</button><output id="count">0</output><script>document.querySelector("#increment").onclick = () => { document.querySelector("#count").textContent = "1"; };</script>');
-		assert.equal(await page.$eval("#count", (element) => element.textContent), "0");
-		await page.click("#increment");
-		assert.equal(await page.$eval("#count", (element) => element.textContent), "1");
-		assert.deepEqual(failures, [], "demo console/page/network errors");
-		// A demo must not be able to read local files.
-		const canary = path.join(home, "canary.txt");
-		fs.writeFileSync(canary, "lh-demo-canary\n");
-		const leaked = await page.evaluate(async (url) => {
-			let fetchAttempted = false, xhrAttempted = false;
-			const viaFetch = async () => { fetchAttempted = true; try { return (await (await fetch(url)).text()).includes("lh-demo-canary"); } catch { return false; } };
-			const viaXhr = () => { xhrAttempted = true; try { const xhr = new XMLHttpRequest(); xhr.open("GET", url, false); xhr.send(); return xhr.responseText.includes("lh-demo-canary"); } catch { return false; } };
-			const fetchRead = await viaFetch(), xhrRead = viaXhr();
-			return { origin: location.origin, fetchAttempted, xhrAttempted, fetch: fetchRead, xhr: xhrRead };
-		}, pathToFileURL(canary).href);
-		assert.deepEqual(leaked, { origin: "null", fetchAttempted: true, xhrAttempted: true, fetch: false, xhr: false }, "active demo file-read attempts must be refused");
-		failures.length = 0; // the blocked reads above log expected errors
-		await cleanup();
-		assert.equal(page.url(), "about:blank");
-		assert.equal(await page.$("#increment"), null, "page state was not cleared");
-		assert.deepEqual(failures, [], "page reset console/page/network errors");
-		const listeners = ["request", "console", "pageerror", "requestfailed"].map(event => page.listenerCount(event));
-		let workerHits = 0;
-		const cdn = http.createServer((request, response) => { if (request.url.includes("?worker=")) workerHits++; response.setHeader("content-type", "text/javascript"); response.setHeader("access-control-allow-origin", "*"); response.end("window.ownedDependency = 42;"); });
-		await new Promise(resolve => cdn.listen(0, "127.0.0.1", resolve));
-		try {
-			const url = `http://127.0.0.1:${cdn.address().port}/owned.js`;
-			const good = () => runDemoOnPage(page, `<script src="${url}"></script><button id="owned">owned</button>`, {
-				settleMs: 20, probe: '({ origin: location.origin, dependency: window.ownedDependency, button: !!document.querySelector("#owned"), previous: typeof window.previous })',
-			});
-			assert.deepEqual(await good(), { consoleErrors: [], pageErrors: [], failedRequests: [], ok: true,
-				probeResult: { origin: "null", dependency: 42, button: true, previous: "undefined" } });
-			// Worker requests must reach the server too: per-page puppeteer interception
-			// stalled a data: worker's fetches silently while the run still said ok:true.
-			const worker = `data:text/javascript,${encodeURIComponent(`Promise.allSettled([0, 1, 2, 3, 4, 5, 6, 7].map(i => fetch("${url}?worker=" + i))).then(all => postMessage(all.filter(r => r.value?.ok).length))`)}`;
-			const workerRun = await runDemoOnPage(page, `<script>window.fetched = new Promise(done => { new Worker(${JSON.stringify(worker)}).onmessage = event => done(event.data); });</script>`, { settleMs: 20, probe: "window.fetched" });
-			assert.deepEqual({ ...workerRun, workerHits }, { consoleErrors: [], pageErrors: [], failedRequests: [], ok: true, probeResult: 8, workerHits: 8 });
-			const broken = await runDemoOnPage(page, '<script>window.previous = 1; console.error("owned console failure"); throw new Error("owned page failure")</script>', { settleMs: 20, probe: '(() => { throw new Error("owned probe failure") })()' });
-			assert.equal(broken.ok, false);
-			assert.ok(broken.consoleErrors.some(value => value.includes("owned console failure")));
-			assert.ok(broken.pageErrors.some(value => value.includes("owned page failure")));
-			assert.ok(broken.pageErrors.some(value => value.includes("owned probe failure")));
-			const failing = new Proxy(page, { get(target, key) {
-				if (key === "setContent") return async () => { throw new Error("owned load failure"); };
-				const value = Reflect.get(target, key, target); return typeof value === "function" ? value.bind(target) : value;
-			} });
-			await assert.rejects(loadIsolatedPage(failing, "<p>failure</p>"), /owned load failure/);
-			assert.equal(page.url(), "about:blank");
-			assert.equal((await good()).ok, true, "clean reuse after load/page/probe failure");
-			assert.deepEqual(["request", "console", "pageerror", "requestfailed"].map(event => page.listenerCount(event)), listeners, "no production listeners survive retirement");
-		} finally {
-			// The worker's parallel fetches can leave a preconnected socket that never
-			// sends a request; close() alone waits on it forever, so drop it too.
-			await new Promise(resolve => { cdn.close(resolve); cdn.closeAllConnections(); });
-		}
-		console.log("[smoke-demo-runtime] actual production loader/demo: opaque origin, active file refusal, inline/CDN/worker fetch/probe/error behavior, guarded reset and failure/reuse passed (no Chrome fallback)");
+		await browserChecks(page, { home, vendor: path.join(standalone, "vendor") });
 	} catch (err) {
 		failed = true;
 		throw new Error(`browser-service probe failed at local CDP/browser interaction\n--- browser-service output ---\n${output}\n${errors}`, { cause: err });
@@ -257,12 +197,126 @@ async function browserProbe(puppeteer) {
 	}
 }
 
+/** Python runaway deadline: long enough to outlast a slow cold boot, so the
+ * loop is really running when the deadline stops it. */
+const RUNAWAY_DEADLINE_MS = 10_000;
+
+/** The checks on the helper's one page, run with the production loader and
+ * executor imported from source and the Python runtime read from `vendor`.
+ * Exported so a stand-in helper (the real main.cjs on the dev Electron) can
+ * run exactly these. */
+export async function browserChecks(page, { home, vendor }) {
+	const failures = [];
+	page.on("console", (msg) => { if (msg.type() === "error") failures.push(msg.text()); });
+	page.on("pageerror", (err) => failures.push(String(err)));
+	page.on("requestfailed", (req) => failures.push(`failed request: ${req.url()}`));
+	// Import the actual production functions, not an independently implemented
+	// isolation recipe. Payload-only import tracing was checked separately.
+	const { tsImport } = await import("tsx/esm/api");
+	const { loadIsolatedPage, runDemoOnPage, runPythonOnPage } = await tsImport("../src/agent/subagents/headless.ts", import.meta.url);
+	const { vendorAssets } = await tsImport("../src/agent/python/assets.ts", import.meta.url);
+	const cleanup = await loadIsolatedPage(page, '<!doctype html><meta charset="utf-8"><button id="increment">Increment</button><output id="count">0</output><script>document.querySelector("#increment").onclick = () => { document.querySelector("#count").textContent = "1"; };</script>');
+	assert.equal(await page.$eval("#count", (element) => element.textContent), "0");
+	await page.click("#increment");
+	assert.equal(await page.$eval("#count", (element) => element.textContent), "1");
+	assert.deepEqual(failures, [], "demo console/page/network errors");
+	// A demo must not be able to read local files.
+	const canary = path.join(home, "canary.txt");
+	fs.writeFileSync(canary, "lh-demo-canary\n");
+	const leaked = await page.evaluate(async (url) => {
+		let fetchAttempted = false, xhrAttempted = false;
+		const viaFetch = async () => { fetchAttempted = true; try { return (await (await fetch(url)).text()).includes("lh-demo-canary"); } catch { return false; } };
+		const viaXhr = () => { xhrAttempted = true; try { const xhr = new XMLHttpRequest(); xhr.open("GET", url, false); xhr.send(); return xhr.responseText.includes("lh-demo-canary"); } catch { return false; } };
+		const fetchRead = await viaFetch(), xhrRead = viaXhr();
+		return { origin: location.origin, fetchAttempted, xhrAttempted, fetch: fetchRead, xhr: xhrRead };
+	}, pathToFileURL(canary).href);
+	assert.deepEqual(leaked, { origin: "null", fetchAttempted: true, xhrAttempted: true, fetch: false, xhr: false }, "active demo file-read attempts must be refused");
+	failures.length = 0; // the blocked reads above log expected errors
+	await cleanup();
+	assert.equal(page.url(), "about:blank");
+	assert.equal(await page.$("#increment"), null, "page state was not cleared");
+	assert.deepEqual(failures, [], "page reset console/page/network errors");
+	const listenerEvents = ["request", "console", "pageerror", "requestfailed", "dialog", "error"];
+	const listeners = listenerEvents.map(event => page.listenerCount(event));
+	const served = [];
+	const cdn = http.createServer((request, response) => { served.push(request.url); response.setHeader("content-type", "text/javascript"); response.setHeader("access-control-allow-origin", "*"); response.end("window.ownedDependency = 42;"); });
+	await new Promise(resolve => cdn.listen(0, "127.0.0.1", resolve));
+	try {
+		const base = `http://127.0.0.1:${cdn.address().port}`;
+		const url = `${base}/owned.js`;
+		const good = () => runDemoOnPage(page, `<script src="${url}"></script><button id="owned">owned</button>`, {
+			settleMs: 20, probe: '({ origin: location.origin, dependency: window.ownedDependency, button: !!document.querySelector("#owned"), previous: typeof window.previous })',
+		});
+		assert.deepEqual(await good(), { consoleErrors: [], pageErrors: [], failedRequests: [], ok: true,
+			probeResult: { origin: "null", dependency: 42, button: true, previous: "undefined" } });
+		// Worker requests must reach the server too: per-page puppeteer interception
+		// stalled a data: worker's fetches silently while the run still said ok:true.
+		const worker = `data:text/javascript,${encodeURIComponent(`Promise.allSettled([0, 1, 2, 3, 4, 5, 6, 7].map(i => fetch("${url}?worker=" + i))).then(all => postMessage(all.filter(r => r.value?.ok).length))`)}`;
+		const workerRun = await runDemoOnPage(page, `<script>window.fetched = new Promise(done => { new Worker(${JSON.stringify(worker)}).onmessage = event => done(event.data); });</script>`, { settleMs: 20, probe: "window.fetched" });
+		const workerHits = served.filter(hit => hit.includes("?worker=")).length;
+		assert.deepEqual({ ...workerRun, workerHits }, { consoleErrors: [], pageErrors: [], failedRequests: [], ok: true, probeResult: 8, workerHits: 8 });
+		const broken = await runDemoOnPage(page, '<script>window.previous = 1; console.error("owned console failure"); throw new Error("owned page failure")</script>', { settleMs: 20, probe: '(() => { throw new Error("owned probe failure") })()' });
+		assert.equal(broken.ok, false);
+		assert.ok(broken.consoleErrors.some(value => value.includes("owned console failure")));
+		assert.ok(broken.pageErrors.some(value => value.includes("owned page failure")));
+		assert.ok(broken.pageErrors.some(value => value.includes("owned probe failure")));
+		const failing = new Proxy(page, { get(target, key) {
+			if (key === "setContent") return async () => { throw new Error("owned load failure"); };
+			const value = Reflect.get(target, key, target); return typeof value === "function" ? value.bind(target) : value;
+		} });
+		await assert.rejects(loadIsolatedPage(failing, "<p>failure</p>"), /owned load failure/);
+		assert.equal(page.url(), "about:blank");
+		assert.equal((await good()).ok, true, "clean reuse after load/page/probe failure");
+		// A demo may load iframes but may not navigate the helper page itself
+		// (a real origin is a secure context with storage in the helper profile).
+		served.length = 0;
+		const navigation = await runDemoOnPage(page, `<p id="kept">kept</p><iframe src="${base}/frame"></iframe><script>setTimeout(() => { location.href = "${base}/navigated"; }, 0)</script>`, {
+			settleMs: 500, probe: '({ href: location.href, kept: !!document.querySelector("#kept") })',
+		});
+		assert.deepEqual(navigation.probeResult, { href: "about:blank", kept: true }, "the demo navigated the helper page");
+		assert.ok(served.includes("/frame") && !served.includes("/navigated"), `served: ${served.join(", ")}`);
+		console.log("[smoke-demo-runtime] actual production loader/demo: opaque origin, active file refusal, inline/CDN/worker fetch/probe/error behavior, guarded reset and failure/reuse, no self-navigation passed (no Chrome fallback)");
+
+		// Python: the payload's own runtime, on the same page, never system Chrome.
+		const assets = vendorAssets(vendor);
+		const python = (code, deadlineMs = 60_000) => runPythonOnPage(page, { code, mode: "png", deadlineAt: Date.now() + deadlineMs }, assets);
+		let started = Date.now();
+		const plot = await python('import matplotlib.pyplot as plt\nplt.plot([0, 1, 2], [1.0, 0.5, 0.2])\nplt.title("损失随迭代下降")\nplt.xlabel("迭代")');
+		const coldMs = Date.now() - started;
+		assert.equal(plot.ok, true, plot.error);
+		assert.equal(plot.figures.length, 1);
+		assert.deepEqual([...Buffer.from(plot.figures[0], "base64").subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], "a PNG");
+		assert.match(plot.report, /title "损失随迭代下降"; x "迭代"/);
+		assert.doesNotMatch(plot.report, /Warnings:/, "the Chinese title must render with no glyph warning");
+		started = Date.now();
+		const runaway = await python("while True: pass", RUNAWAY_DEADLINE_MS);
+		const runawayMs = Date.now() - started;
+		assert.equal(runaway.error, "Time limit reached; Python was stopped.");
+		assert.ok(runawayMs < RUNAWAY_DEADLINE_MS + 2_000, `the runaway call took ${runawayMs} ms`);
+		started = Date.now();
+		const next = await python("print(6 * 7)");
+		const nextMs = Date.now() - started;
+		assert.equal(next.stdout, "42\n", next.error);
+		served.length = 0;
+		const fetched = await python(`from pyodide.http import open_url\nopen_url(${JSON.stringify(url)})`);
+		assert.equal(fetched.ok, false);
+		assert.match(fetched.error, /NetworkError/);
+		assert.deepEqual(served, [], "Python reached the network");
+		assert.deepEqual(listenerEvents.map(event => page.listenerCount(event)), listeners, "no production listeners survive retirement");
+		console.log(`[smoke-demo-runtime] python sandbox: Chinese plot ${coldMs} ms cold, runaway stopped at ${runawayMs} ms (deadline ${RUNAWAY_DEADLINE_MS} ms), next call ${nextMs} ms, no network`);
+	} finally {
+		// The worker's parallel fetches can leave a preconnected socket that never
+		// sends a request; close() alone waits on it forever, so drop it too.
+		await new Promise(resolve => { cdn.close(resolve); cdn.closeAllConnections(); });
+	}
+}
+
 async function main() {
 	const args = process.argv.slice(2);
 	if (args[0] === "--probe") {
 		const { puppeteer, hooks } = await importPayload(args[1]);
 		hooks.deregister();
-		if (args.includes("--browser")) await browserProbe(puppeteer);
+		if (args.includes("--browser")) await browserProbe(puppeteer, args[1]);
 		return;
 	}
 	const value = (name, fallback) => {

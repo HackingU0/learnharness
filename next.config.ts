@@ -91,6 +91,13 @@ const nextConfig: NextConfig = {
 			"src/agent/image-processing/*.mjs",
 			"src/agent/image-processing/LICENSE",
 			"node_modules/@silvia-odwyer/photon-node/**/*",
+			// The Python sandbox's runtime, read from disk and answered to the
+			// helper page from memory (src/agent/python/assets.ts): Pyodide and its
+			// wheels (scripts/setup-pyodide.mjs), the CJK fonts, and their notices.
+			"vendor/pyodide/**/*",
+			"vendor/fonts/**/*",
+			"vendor/THIRD-PARTY.md",
+			"vendor/licenses/**/*",
 			// Wave E stage 2: resvg rasterizes visual-maker SVGs natively; same
 			// per-platform-binary story as the canvas above (one per build).
 			"node_modules/@resvg/resvg-js-*/**/*",

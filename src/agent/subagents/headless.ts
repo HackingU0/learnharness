@@ -5,10 +5,14 @@ import { fileURLToPath } from "node:url";
 import type { PDFPageProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { standardFontsDir } from "./pdf-ops";
 import { svgImageSource } from "../../../lib/svg-image-source";
+import { missingRuntime, productionVendor, type AssetReply, type AssetServer } from "../python/assets";
+import { executorHtml, failure, readPageAnswer, type PythonMode, type PythonRunResult } from "../python/harness";
 
 /**
  * Verification engines for sub-agents: demos use the app's own Electron
  * browser-service via puppeteer-core, with system Chrome as fallback.
+ * Python runs only in that helper (Pyodide in a sandboxed page, never in
+ * system Chrome, which the fallback launches with --no-sandbox).
  * SVGs use only resvg; PDFs use pdfjs + Skia (no browser).
  * No extra Chromium is shipped or downloaded.
  *
@@ -73,6 +77,15 @@ export interface RenderedPdfPage {
 	png: Buffer;
 }
 
+export interface PythonRequest {
+	code: string;
+	/** png: every open figure as PNG; svg: exactly one open figure as SVG. */
+	mode: PythonMode;
+	/** The whole budget, including the wait for the helper page. Default 20 s. */
+	deadlineMs?: number;
+	signal?: AbortSignal;
+}
+
 export interface HeadlessApi {
 	/** True when a browser helper or Chrome is resolvable (cheap, no launch). */
 	available(): boolean;
@@ -80,6 +93,9 @@ export interface HeadlessApi {
 	unavailableReason(): string | null;
 	/** Execute HTML in a browser, capture errors, optionally probe. */
 	runDemo(html: string, opts?: RunDemoOptions): Promise<DemoRunResult>;
+	/** Run Python in the helper's sandbox page. Never throws for a Python
+	 * failure or an unavailable sandbox; rejects only when `signal` aborts. */
+	runPython(request: PythonRequest): Promise<PythonRunResult>;
 	/** Rasterize an SVG to a PNG buffer (for verify-by-looking). */
 	renderSvg(svg: string, opts?: RenderSvgOptions): Promise<Buffer>;
 	/** Render PDF pages to PNGs natively (pdfjs + Skia) for the pdf-reader. */
@@ -243,11 +259,13 @@ async function connectBrowserService(): Promise<ConnectedBrowserService | null> 
 		const version = await fetch(`http://127.0.0.1:${port}/json/version`);
 		const info = (await version.json()) as { webSocketDebuggerUrl?: string };
 		if (!info.webSocketDebuggerUrl) return null;
-		// connect ≠ launch: browser.close() below merely disconnects — the
+		// connect ≠ launch: onHelperPage disconnects after each job — the
 		// helper stays resident for the next job (IPC-owned lifetime).
 		const browser = await puppeteer.connect({
 			browserWSEndpoint: info.webSocketDebuggerUrl,
 			defaultViewport: null,
+			// Every CDP call on the helper is bounded (the default is 180 s).
+			protocolTimeout: 60_000,
 		});
 		return { browser, proc };
 	} catch {
@@ -260,15 +278,20 @@ async function connectBrowserService(): Promise<ConnectedBrowserService | null> 
  * discards its helper, never capture a Browser while a handshake is pending. */
 let helperPageChain: Promise<unknown> = Promise.resolve();
 
-async function withBrowserPage<T>(fn: (page: import("puppeteer-core").Page) => Promise<T>): Promise<T> {
-	// Helper first (owner ruling 2026-10-10: the app's own Chromium primary,
-	// system Chrome fallback) — deterministic across users, zero install.
+/** Run `fn` on the helper's page after every job queued before it. Null when
+ * the helper is unavailable, or when `wanted()` is false by the job's turn. */
+function onHelperPage<T>(
+	fn: (page: import("puppeteer-core").Page) => Promise<T>,
+	wanted: () => boolean = () => true,
+): Promise<{ value: T } | null> {
 	const run = async (): Promise<{ value: T } | null> => {
+		if (!wanted()) return null;
 		const helper = await connectBrowserService();
 		if (!helper) return null;
 		const pages = await helper.browser.pages();
 		const page = pages.find((p) => p.target().type() === "page");
 		if (!page) throw new Error("browser service: no page target");
+		let killed = false;
 		try {
 			return { value: await fn(page) };
 		} catch (error) {
@@ -276,17 +299,36 @@ async function withBrowserPage<T>(fn: (page: import("puppeteer-core").Page) => P
 				// A failed retirement must never leave a live untrusted document
 				// on the shared target. The next job starts a fresh owned helper.
 				helper.proc.kill();
+				killed = true;
 				if (browserServiceProc === helper.proc) browserServiceProc = null;
 			}
 			throw error;
 		} finally {
 			// Drop all page state (JS heap, listeners) between jobs.
 			await page.goto("about:blank").catch(() => {});
+			// Disconnect, never close: the helper stays resident and the next job
+			// connects anew. A connection left open keeps receiving every later
+			// job's page events, so each one ran slower than the last. Not after
+			// a kill: disconnecting would detach the guard the unretired document
+			// must keep until the helper has exited (which closes the connection).
+			if (!killed) {
+				try {
+					await helper.browser.disconnect();
+				} catch {
+					// The connection already closed.
+				}
+			}
 		}
 	};
 	const next = helperPageChain.then(run, run);
 	helperPageChain = next.catch(() => {});
-	const result = await next;
+	return next;
+}
+
+async function withBrowserPage<T>(fn: (page: import("puppeteer-core").Page) => Promise<T>): Promise<T> {
+	// Helper first (owner ruling 2026-10-10: the app's own Chromium primary,
+	// system Chrome fallback) — deterministic across users, zero install.
+	const result = await onHelperPage(fn);
 	if (result) return result.value;
 
 	// Chrome fallback: per-job launch, close on the way out (old semantics).
@@ -329,6 +371,36 @@ type IsolatedPage = Pick<import("puppeteer-core").Page, "goto" | "setContent" | 
 
 class IsolatedPageCleanupError extends Error {}
 
+/** The fields of a Fetch.requestPaused event the guard decides on. */
+export interface PausedRequest {
+	request: { url: string };
+	resourceType?: string;
+	frameId?: string;
+}
+
+export type GuardDecision =
+	| { action: "continue" }
+	| { action: "fail"; reason: "AccessDenied" | "Aborted" }
+	| { action: "fulfill"; reply: AssetReply };
+
+/** What the guard does with one paused request (pure; exported for tests).
+ * `topFrames` holds the page targets' ids, which are their main frames' ids.
+ * With `assets` (the Python page) only the asset origin is answered. */
+export function guardDecision(event: PausedRequest, topFrames: ReadonlySet<string>, assets?: AssetServer): GuardDecision {
+	// A page may not navigate itself away from about:blank: a real origin is a
+	// secure context with storage in the helper profile. The harness's own
+	// about:blank steps never reach the network, and iframes may navigate.
+	// Aborted cancels quietly; any other error commits an error page instead.
+	if (event.resourceType === "Document" && event.frameId !== undefined && topFrames.has(event.frameId)) {
+		return { action: "fail", reason: "Aborted" };
+	}
+	if (assets) {
+		const reply = assets(event.request.url);
+		return reply ? { action: "fulfill", reply } : { action: "fail", reason: "AccessDenied" };
+	}
+	return isIsolatedPageRequestAllowed(event.request.url) ? { action: "continue" } : { action: "fail", reason: "AccessDenied" };
+}
+
 /** Load untrusted markup in memory with the request filter on. Cleanup first
  * retires the document under that same guard, then disables interception.
  * If retirement fails, leave the guard installed and discard the helper.
@@ -336,14 +408,30 @@ class IsolatedPageCleanupError extends Error {}
  * the page's worker and out-of-process iframe requests and answers each on
  * that same session. puppeteer-core 25.8's page interception sends a worker
  * request's answer to the worker's session, which has no Fetch domain, so
- * worker fetches and imports stalled without any error. */
-export async function loadIsolatedPage(page: IsolatedPage, html: string): Promise<() => Promise<void>> {
+ * worker fetches and imports stalled without any error.
+ * With `assets`, asset-origin requests are answered from memory and every
+ * other request fails (the Python page has no network at all). */
+export async function loadIsolatedPage(page: IsolatedPage, html: string, assets?: AssetServer): Promise<() => Promise<void>> {
 	const guard = await page.browser().target().createCDPSession();
-	guard.on("Fetch.requestPaused", ({ requestId, request }) => {
-		const decision = isIsolatedPageRequestAllowed(request.url)
-			? guard.send("Fetch.continueRequest", { requestId })
-			: guard.send("Fetch.failRequest", { requestId, errorReason: "AccessDenied" });
-		void decision.catch(() => {});
+	let topFrames: ReadonlySet<string> = new Set();
+	guard.on("Fetch.requestPaused", (event) => {
+		const { requestId } = event;
+		let decision: GuardDecision;
+		try {
+			decision = guardDecision(event, topFrames, assets);
+		} catch {
+			decision = { action: "fail", reason: "AccessDenied" }; // e.g. an asset file vanished
+		}
+		const sent = decision.action === "continue" ? guard.send("Fetch.continueRequest", { requestId })
+			: decision.action === "fail" ? guard.send("Fetch.failRequest", { requestId, errorReason: decision.reason })
+			: guard.send("Fetch.fulfillRequest", {
+				requestId,
+				responseCode: decision.reply.status,
+				// The page's origin is opaque: without ACAO, import and fetch fail.
+				responseHeaders: [{ name: "Content-Type", value: decision.reply.contentType }, { name: "Access-Control-Allow-Origin", value: "*" }],
+				body: decision.reply.body,
+			});
+		void sent.catch(() => {});
 	});
 	let retirement: Promise<void> | undefined;
 	const cleanup = () => retirement ??= (async () => {
@@ -356,6 +444,8 @@ export async function loadIsolatedPage(page: IsolatedPage, html: string): Promis
 		}
 	})();
 	try {
+		const { targetInfos } = await guard.send("Target.getTargets");
+		topFrames = new Set(targetInfos.filter((target) => target.type === "page").map((target) => target.targetId));
 		await guard.send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
 		// setContent keeps the current document and origin, and a document
 		// committed before Fetch.enable is not paused by a browser-level guard.
@@ -425,6 +515,163 @@ export async function runDemoOnPage(page: import("puppeteer-core").Page, html: s
 		...(probed ? { probeResult } : {}),
 		ok: consoleErrors.length === 0 && pageErrors.length === 0 && failedRequests.length === 0,
 	};
+}
+
+// ─── Python sandbox (design P) ───────────────────────────────────────────────
+// Pyodide runs on the helper page's main thread, in a fresh document per call,
+// queued with demo verification. At the deadline Runtime.terminateExecution
+// stops the code in place; it is sent on a CDP session attached while the page
+// was idle, because a session attached during a busy loop gets no reply. If even
+// that goes unanswered (the main thread is blocked natively), the helper is
+// killed and the next job spawns a new one.
+
+const PYTHON_DEADLINE_MS = 20_000;
+const PYTHON_BOOT_MS = 15_000;
+const TERMINATE_REPLY_MS = 250;
+
+export interface PythonPageRequest {
+	code: string;
+	mode: PythonMode;
+	/** Absolute (Date.now()) time by which the call must have returned. */
+	deadlineAt: number;
+	signal?: AbortSignal;
+}
+
+/** The page could not be retired after a Python run: the helper is discarded,
+ * and the result computed before that is kept. */
+class PythonCleanupError extends IsolatedPageCleanupError {
+	constructor(readonly result: PythonRunResult, options?: ErrorOptions) {
+		super("Could not retire the Python sandbox document", options);
+	}
+}
+
+type Stop = "deadline" | "crash" | "abort";
+
+/** Settle with the work, or stop at the deadline, a renderer crash or an
+ * abort. A stopped `work` is never awaited: after a terminate or a crash its
+ * evaluate never settles. */
+async function raceWork<T>(work: Promise<T>, until: number, signal?: AbortSignal, crashed?: Promise<void>): Promise<{ value: T } | { error: unknown } | { stop: Stop }> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let onAbort: (() => void) | undefined;
+	try {
+		return await Promise.race([
+			work.then((value) => ({ value }), (error: unknown) => ({ error })),
+			...(crashed ? [crashed.then(() => ({ stop: "crash" as const }))] : []),
+			new Promise<{ stop: Stop }>((resolve) => {
+				timer = setTimeout(() => resolve({ stop: "deadline" }), Math.max(0, until - Date.now()));
+				onAbort = () => resolve({ stop: "abort" });
+				if (signal?.aborted) onAbort();
+				else signal?.addEventListener("abort", onAbort, { once: true });
+			}),
+		]);
+	} finally {
+		clearTimeout(timer);
+		if (onAbort) signal?.removeEventListener("abort", onAbort);
+	}
+}
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+type PageRunner = { __lhRun(code: string, mode: PythonMode): Promise<unknown> };
+
+/** One call on an owned page. Production queues it behind demos; the packaged
+ * gate runs it on its own scratch-profiled helper, with the payload's assets. */
+export async function runPythonOnPage(page: import("puppeteer-core").Page, request: PythonPageRequest, assets: AssetServer): Promise<PythonRunResult> {
+	const { code, mode, deadlineAt, signal } = request;
+	if (Date.now() >= deadlineAt) return failure("Time limit reached while waiting for the Python sandbox.", { timedOut: true });
+	// Attached while the page is idle, so a terminate can always be delivered.
+	const control = await page.createCDPSession();
+	const dismiss = (dialog: import("puppeteer-core").Dialog) => void dialog.dismiss().catch(() => {});
+	let crashed = false;
+	let onCrash!: () => void;
+	const crash = new Promise<void>((resolve) => {
+		onCrash = () => {
+			crashed = true;
+			resolve();
+		};
+	});
+	let aborted = false;
+	const stopped = (why: Stop, phase: "boot" | "run"): PythonRunResult => {
+		if (why === "crash") return failure("The Python sandbox crashed (it may have run out of memory).");
+		if (why === "abort") {
+			aborted = true;
+			return failure("The Python call was cancelled.");
+		}
+		if (phase === "boot" && Date.now() < deadlineAt) return failure(`Python did not start within ${PYTHON_BOOT_MS / 1000} s.`);
+		return failure(`Time limit reached${phase === "boot" ? " while Python was starting" : ""}; Python was stopped.`, { timedOut: true });
+	};
+	// Dialogs stay dismissed until the document is retired: a timer the code
+	// left behind could otherwise block the page in alert() before terminate.
+	page.on("dialog", dismiss);
+	page.on("error", onCrash);
+	try {
+		let result: PythonRunResult;
+		let cleanup: (() => Promise<void>) | undefined;
+		try {
+			cleanup = await loadIsolatedPage(page, executorHtml(), assets);
+			const boot = await raceWork(page.evaluate("window.__lhBoot"), Math.min(deadlineAt, Date.now() + PYTHON_BOOT_MS), signal, crash);
+			if ("value" in boot) {
+				const run = await raceWork(page.evaluate((source, format) => (window as unknown as PageRunner).__lhRun(source, format), code, mode), deadlineAt, signal, crash);
+				result = "value" in run ? readPageAnswer(run.value, mode)
+					: "error" in run ? failure(`The Python sandbox failed: ${errorText(run.error)}`)
+					: stopped(run.stop, "run");
+			} else result = "error" in boot ? failure(`Python could not start: ${errorText(boot.error)}`) : stopped(boot.stop, "boot");
+		} catch (error) {
+			if (error instanceof IsolatedPageCleanupError) throw error;
+			result = failure(`The Python sandbox failed: ${errorText(error)}`);
+		}
+		// Always terminate, then retire. Terminating an idle page is harmless,
+		// and it stops timers the code left behind, which would fail retirement.
+		const answered = crashed || await Promise.race([
+			control.send("Runtime.terminateExecution").then(() => true, () => true),
+			sleep(TERMINATE_REPLY_MS).then(() => false),
+		]);
+		if (!answered) throw new PythonCleanupError(result);
+		try {
+			await cleanup?.();
+		} catch (error) {
+			throw new PythonCleanupError(result, { cause: error });
+		}
+		await control.detach().catch(() => {});
+		if (aborted) throw signal?.reason ?? new Error("The Python call was cancelled.");
+		return result;
+	} finally {
+		page.off("dialog", dismiss);
+		page.off("error", onCrash);
+	}
+}
+
+async function runPython({ code, mode, deadlineMs = PYTHON_DEADLINE_MS, signal }: PythonRequest): Promise<PythonRunResult> {
+	signal?.throwIfAborted();
+	const deadlineAt = Date.now() + deadlineMs;
+	const { vendor, server } = productionVendor();
+	const missing = missingRuntime(vendor);
+	if (missing) return failure(`Python sandbox unavailable: ${missing}.`);
+	let begin!: () => void;
+	const begun = new Promise<void>((resolve) => { begin = resolve; });
+	let gaveUp = false;
+	// Helper only: never the system-Chrome fallback, which runs --no-sandbox.
+	const job = onHelperPage((page) => {
+		begin();
+		return runPythonOnPage(page, { code, mode, deadlineAt, signal }, server);
+	}, () => !gaveUp);
+	// The wait for the page counts against the deadline.
+	const queued = await raceWork(Promise.race([begun, job.then(() => {}, () => {})]), deadlineAt, signal);
+	if ("stop" in queued) {
+		gaveUp = true;
+		void job.catch(() => {});
+		if (queued.stop === "abort") throw signal?.reason ?? new Error("The Python call was cancelled.");
+		return failure("Time limit reached while waiting for the Python sandbox.", { timedOut: true });
+	}
+	try {
+		return (await job)?.value ?? failure("Python sandbox unavailable: the app's browser helper could not start.");
+	} catch (error) {
+		if (signal?.aborted) throw error;
+		// The helper was killed for the next job; this call's outcome stands.
+		if (error instanceof PythonCleanupError) return error.result;
+		return failure(`Python sandbox unavailable: ${errorText(error)}`);
+	}
 }
 
 // ─── SVG rasterization ───────────────────────────────────────────────────────
@@ -690,6 +937,7 @@ export const realHeadless: HeadlessApi = {
 		return browserServiceBinary() === null && resolveChromeExecutablePath() === null ? NO_CHROME_MESSAGE : null;
 	},
 	runDemo,
+	runPython,
 	renderSvg,
 	renderPdfPages,
 };
