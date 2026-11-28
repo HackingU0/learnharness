@@ -132,9 +132,10 @@ const DEMO_DESCRIPTION =
 	"The call is ASYNC and fire-and-forget — it resolves immediately and your turn continues; the tested demo arrives later " +
 	"as a new message. Write a precise brief: concept, controls, interactions, style.";
 const VISUAL_DESCRIPTION =
-	"Dispatch a background sub-agent that hand-authors ONE precise SVG figure, renders it, LOOKS at the render, and iterates " +
-	"until correct. Use it for exact spatial pictures auto-layout diagrams can't do: coordinate geometry, number lines, vectors, " +
-	"function plots, physical layouts. For flows/relations/taxonomies write mermaid inline instead. " +
+	"Dispatch a background sub-agent that makes ONE precise figure — hand-authored SVG, or computed with Python (numpy/matplotlib) — " +
+	"renders it, LOOKS at the render, and iterates until correct. Use it for exact spatial pictures auto-layout diagrams can't do: " +
+	"coordinate geometry, number lines, vectors, function plots, physical layouts, and plots that need annotation or several panels. " +
+	"For flows/relations/taxonomies write mermaid inline instead. " +
 	"Pass `image` (a learner image file) to have the maker annotate that picture — arrows, outlines, labels — instead. " +
 	"Pass `pdf` ({ path, page }) to annotate a figure on one page of a learner's PDF: the maker crops it from that page itself; " +
 	"name the exact page and describe the figure in the brief so the maker can find it. " +

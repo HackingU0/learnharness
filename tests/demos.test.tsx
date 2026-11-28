@@ -30,7 +30,17 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 import { createCanvas } from "@napi-rs/canvas";
 import { Value } from "typebox/value";
-import { createFauxCore, fauxAssistantMessage, fauxToolCall, type FauxResponseStep, type ToolCall } from "@earendil-works/pi-ai";
+import {
+	createFauxCore,
+	fauxAssistantMessage,
+	fauxToolCall,
+	getCurrentSystemPrompt,
+	getCurrentTools,
+	type FauxResponseStep,
+	type ToolCall,
+	type ToolResultMessage,
+	type TranscriptContext,
+} from "@earendil-works/pi-ai";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PATHS } from "../config.ts";
 import {
@@ -51,9 +61,10 @@ import { ToolCallCard } from "../components/artifacts/tool-call-card.tsx";
 import { JobsContext } from "../components/jobs-context.ts";
 import { demoInputSchema, jobTools, pdfInputSchema, visualInputSchema } from "../src/agent/tools/jobs.ts";
 import { runDemoBuilder } from "../src/agent/subagents/demo-builder.ts";
-import { headlessOverride, realHeadless, type DemoRunResult, type HeadlessApi } from "../src/agent/subagents/headless.ts";
+import { headlessOverride, realHeadless, type DemoRunResult, type HeadlessApi, type PythonRequest } from "../src/agent/subagents/headless.ts";
+import { failure, PYTHON_PRELUDE, type PythonRunResult } from "../src/agent/python/harness.ts";
 import { createJobRunner, demoModelOverride, visualModelOverride } from "../src/agent/subagents/runner.ts";
-import { runVisualMaker } from "../src/agent/subagents/visual-maker.ts";
+import { createVisualTools, runVisualMaker } from "../src/agent/subagents/visual-maker.ts";
 import { buildAbortSteer, buildSubagentSteer, isSubagentFailure, setSteerUiInverted, type SteerMessage } from "../src/core/contracts.ts";
 import type { JobRecord } from "../src/core/contracts.ts";
 import { createTeacherTools } from "../src/agent/tools.ts";
@@ -153,10 +164,19 @@ function fakeHeadless(opts: {
 	brokenWhenIncludes?: string;
 	/** Throw for the first N renderSvg calls (then succeed). */
 	renderFailures?: number;
-} = {}): HeadlessApi & { demoRuns: string[]; svgRenders: string[] } {
+	/** runPython's answers, one per call, in order. */
+	python?: PythonRunResult[];
+} = {}): HeadlessApi & { demoRuns: string[]; svgRenders: string[]; pythonRuns: PythonRequest[] } {
 	const api = {
 		demoRuns: [] as string[],
 		svgRenders: [] as string[],
+		pythonRuns: [] as PythonRequest[],
+		async runPython(request: PythonRequest): Promise<PythonRunResult> {
+			api.pythonRuns.push(request);
+			const answer = opts.python?.shift();
+			if (!answer) throw new Error("unexpected python run");
+			return answer;
+		},
 		available() {
 			return true;
 		},
@@ -179,8 +199,40 @@ function fakeHeadless(opts: {
 			return canvas.toBuffer("image/png");
 		},
 	};
-	return api as HeadlessApi & { demoRuns: string[]; svgRenders: string[] };
+	return api as HeadlessApi & { demoRuns: string[]; svgRenders: string[]; pythonRuns: PythonRequest[] };
 }
+
+/** Snapshot every provider-facing context the engine is asked for. */
+function recording(engine: PiEngine): { engine: PiEngine; contexts: TranscriptContext[] } {
+	const contexts: TranscriptContext[] = [];
+	return {
+		contexts,
+		engine: {
+			...engine,
+			streamFn: (model, context, options) => {
+				contexts.push(structuredClone(context));
+				return engine.streamFn(model, context, options);
+			},
+		},
+	};
+}
+
+/** The tool result the model was shown for one call. */
+function toolResultOf(context: TranscriptContext, toolCallId: string): ToolResultMessage {
+	const found = context.messages.find((m): m is ToolResultMessage => m.role === "toolResult" && m.toolCallId === toolCallId);
+	assert.ok(found, `no tool result for ${toolCallId}`);
+	return found;
+}
+const resultText = (message: ToolResultMessage) => message.content.map((part) => (part.type === "text" ? part.text : "")).join("");
+
+/** A real sandbox SVG (XML prolog, DOCTYPE, pt units, glyph paths), made by
+ * the Pyodide executor on the helper with this code:
+ *   X, Y = np.meshgrid(np.linspace(-2, 2, 41), np.linspace(-2, 2, 41))
+ *   fig, ax = plt.subplots(figsize=(4, 3))
+ *   ax.contour(X, Y, X ** 2 + 3 * Y ** 2, levels=[0.5, 2, 4.5, 8], colors="gray", linewidths=1)
+ *   ax.plot([-1.8, -0.9, -0.3, 0], [1.2, -0.6, 0.2, 0], "o-", color="crimson", label="梯度下降")
+ *   ax.set_xlabel("参数 $w_1$"); ax.set_ylabel("参数 $w_2$"); ax.set_title("损失 $L(w)=w_1^2+3w_2^2$"); ax.legend() */
+const MATPLOTLIB_SVG = fs.readFileSync(path.join(import.meta.dirname, "fixtures", "pyodide-matplotlib.svg"), "utf8");
 
 function noChromeHeadless(): HeadlessApi {
 	return {
@@ -537,6 +589,15 @@ describe("artifact chrome — scrollbar, invert toggles, downloads (release poli
 		);
 	});
 
+	it("figure card: a sandbox matplotlib SVG shows as drawn, full width, with no new repair", () => {
+		const html = renderToStaticMarkup(<VisualOutputCard output={{ svg: MATPLOTLIB_SVG }} />);
+		assert.ok(html.includes(`src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(MATPLOTLIB_SVG)}"`), "the image URL carries the original bytes");
+		// pt is no declared px size: the existing full-width law applies.
+		assert.equal(svgNaturalWidth(MATPLOTLIB_SVG), null);
+		assert.match(html, /class="block h-auto w-full"/);
+		assert.deepEqual(chartSize(MATPLOTLIB_SVG), { w: 288, h: 216 }, "fullscreen fits the viewBox");
+	});
+
 	it("svgNaturalWidth: declared px sizes parse; %, auto, and absent fall back to null", () => {
 		assert.equal(svgNaturalWidth('<svg width="200" height="100"></svg>'), 200);
 		assert.equal(svgNaturalWidth("<svg width='320'></svg>"), 320);
@@ -823,6 +884,179 @@ describe("visual maker (fake model + fake headless)", () => {
 		assert.equal(result.notes, "Looked at it.");
 		assert.equal(headless.svgRenders.length, 1);
 	});
+
+	// ── run_python (ordinary figures) ──
+
+	const RUN_PYTHON_BULLET =
+		"- run_python({ code }) — run Python (numpy, matplotlib, sympy) in an isolated sandbox: no network, nothing kept between calls. If the code leaves exactly one matplotlib figure open, it becomes your current SVG (as if you had called write_svg); render_svg and look at it as usual. Printed output comes back as text. Use it for anything whose coordinates must be computed — function and data plots, contour maps, optimization paths — never type computed coordinates by hand. To change a computed figure, change the code and run it again; edit_svg is for one-spot touch-ups. Chinese labels render; the font is preset, so never set fonts.";
+	const PLOT = "import matplotlib.pyplot as plt\nplt.plot([0, 1], [1, 0])";
+
+	it("ordinary figures get run_python and the approved instructions, byte for byte", async () => {
+		const tools = createVisualTools({ python: true });
+		assert.deepEqual(Object.keys(tools), ["write_svg", "edit_svg", "render_svg", "run_python"]);
+		assert.deepEqual(Object.keys(createVisualTools()), ["write_svg", "edit_svg", "render_svg"], "opt-in only");
+		const runPython = tools.run_python!;
+		assert.equal(
+			runPython.description,
+			"Run Python (numpy, matplotlib, sympy) in an isolated sandbox: no network, nothing kept between calls. If the code leaves exactly one matplotlib figure open, it becomes your current SVG (as if you had called write_svg); render_svg and look at it as usual. Printed output comes back as text.",
+		);
+		assert.equal(Value.Check(runPython.parameters, { code: PLOT }), true);
+		assert.equal(Value.Check(runPython.parameters, {}), false, "code is required");
+		assert.equal(Value.Check(runPython.parameters, { code: 1 }), false);
+		assert.equal(
+			(runPython.parameters as unknown as { properties: { code: { description: string } } }).properties.code.description,
+			"Python 3 source. Leave figures open — don't call plt.show() or savefig.",
+		);
+
+		const { engine, contexts } = recording(scriptedModel([{ text: "Cannot draw this." }]));
+		await runVisualMaker({ brief: "b" }, { engine, headless: fakeHeadless() });
+		const prompt = getCurrentSystemPrompt(contexts[0]!.messages);
+		assert.ok(
+			prompt.includes(
+				"Your tools:\n- write_svg({ svg }) — write the complete <svg>…</svg> source (overwrites the previous version).\n" +
+					"- edit_svg({ old_text, new_text }) — a surgical exact-match replacement in the current SVG:\n" +
+					"  old_text must appear EXACTLY ONCE; it is replaced by new_text. Call write_svg first. For anything\n" +
+					"  beyond a one-spot fix (new elements, restructured layout), write_svg the whole document again.\n" +
+					"- render_svg({}) — rasterize the current SVG to a PNG. The render arrives as an image in the\n" +
+					`  message right after the tool result.\n${RUN_PYTHON_BULLET}\n\nTHE ONE RULE THAT MATTERS MOST`,
+			),
+			"the bullet follows render_svg verbatim",
+		);
+		assert.ok(!prompt.includes("Your three tools"));
+		assert.deepEqual(getCurrentTools(contexts[0]!.messages).map((tool) => tool.name), ["write_svg", "edit_svg", "render_svg", "run_python"]);
+	});
+
+	it("run_python: one open figure becomes the current SVG, then the usual render and look", async () => {
+		const report = 'Figure 1 (4 × 3 in), suptitle "":\n  Axes 1: x [-2, 2]; y [-2, 2]; 1 lines, 1 collections, 0 images, 0 patches';
+		const headless = fakeHeadless({ python: [{ ok: true, stdout: "min (0, 0)\n", stderr: "", figures: [MATPLOTLIB_SVG], report }] });
+		const { engine, contexts } = recording(scriptedModel([
+			{ toolCalls: [{ toolCallId: "p1", toolName: "run_python", input: { code: PLOT } }] },
+			{ toolCalls: [{ toolCallId: "r1", toolName: "render_svg", input: {} }] },
+			{ text: "A computed contour plot." },
+		]));
+		const abort = new AbortController();
+		const activities: string[] = [];
+		const result = await runVisualMaker({ brief: "b" }, { engine, headless, abortSignal: abort.signal, onActivity: (line) => activities.push(line) });
+
+		assert.equal(result.svg, MATPLOTLIB_SVG, "delivered as the sandbox drew it");
+		assert.equal(result.notes, "A computed contour plot.");
+		assert.equal(headless.pythonRuns.length, 1);
+		const [request] = headless.pythonRuns;
+		assert.deepEqual({ ...request, signal: request!.signal === abort.signal }, { code: PLOT, mode: "svg", signal: true }, "svg mode, the sandbox's own 20 s deadline, the job's abort");
+		assert.deepEqual(headless.svgRenders, [MATPLOTLIB_SVG]);
+		const shown = toolResultOf(contexts[1]!, "p1");
+		assert.equal(
+			resultText(shown),
+			`The figure is now your current SVG (${MATPLOTLIB_SVG.length} bytes). Call render_svg to look at it.\n\nPrinted output:\nmin (0, 0)\n\nFigure report:\n${report}`,
+			"text only: the SVG source never reaches the model",
+		);
+		assert.equal(shown.isError, false);
+		assert.deepEqual(activities.slice(0, 2), ["运行 Python：正在运行", `运行 Python：SVG ${(MATPLOTLIB_SVG.length / 1024).toFixed(1)} KB`]);
+	});
+
+	it("run_python: printed output with no figure left open is no error and keeps the SVG", async () => {
+		// The harness words a clean run with no open figure like this; the
+		// maker reads that answer as a print-only call.
+		const template = /error = f"(svg mode needs exactly one open matplotlib figure; \{len\(nums\)\} are open\.)"/.exec(PYTHON_PRELUDE)?.[1];
+		assert.ok(template, "the harness's svg-mode figure count message");
+		const headless = fakeHeadless({ python: [{ ...failure(template.replace("{len(nums)}", "0")), stdout: "1024\n" }] });
+		const { engine, contexts } = recording(scriptedModel([
+			{ toolCalls: [{ toolCallId: "w1", toolName: "write_svg", input: { svg: SVG_1 } }] },
+			{ toolCalls: [{ toolCallId: "p1", toolName: "run_python", input: { code: "print(2 ** 10)" } }] },
+			{ toolCalls: [{ toolCallId: "r1", toolName: "render_svg", input: {} }] },
+			{ text: "Used the computed value." },
+		]));
+		const activities: string[] = [];
+		const result = await runVisualMaker({ brief: "b" }, { engine, headless, onActivity: (line) => activities.push(line) });
+		assert.equal(result.svg, SVG_1);
+		const shown = toolResultOf(contexts[2]!, "p1");
+		assert.equal(resultText(shown), "No figure was left open, so your current SVG is unchanged.\n\nPrinted output:\n1024");
+		assert.equal(shown.isError, false);
+		assert.ok(activities.includes("运行 Python：已完成"));
+	});
+
+	it("run_python: errors, timeouts and extra figures come back as text and leave the SVG as it was", async () => {
+		const traceback = 'Traceback (most recent call last):\n  File "<python>", line 2, in <module>\nZeroDivisionError: division by zero';
+		const twoFigures = "Figure 1 (6.4 × 4.8 in):\n  Axes 1: x [0, 1]; y [0, 1]; 1 lines, 0 collections, 0 images, 0 patches\nFigure 2 (6.4 × 4.8 in):\n  Axes 1: x [0, 1]; y [0, 1]; 1 lines, 0 collections, 0 images, 0 patches";
+		const headless = fakeHeadless({
+			python: [
+				{ ...failure(traceback), stdout: "before\n" },
+				failure("Time limit reached; Python was stopped.", { timedOut: true }),
+				{ ...failure("svg mode needs exactly one open matplotlib figure; 2 are open."), report: twoFigures },
+			],
+		});
+		const { engine, contexts } = recording(scriptedModel([
+			{ toolCalls: [{ toolCallId: "w1", toolName: "write_svg", input: { svg: SVG_1 } }] },
+			{
+				toolCalls: [
+					{ toolCallId: "p1", toolName: "run_python", input: { code: "print('before')\n1 / 0" } },
+					{ toolCallId: "p2", toolName: "run_python", input: { code: "while True: pass" } },
+					{ toolCallId: "p3", toolName: "run_python", input: { code: PLOT } },
+					{ toolCallId: "p4", toolName: "run_python", input: { code: "  " } },
+				],
+			},
+			{ toolCalls: [{ toolCallId: "r1", toolName: "render_svg", input: {} }] },
+			{ text: "Kept the hand-written figure." },
+		]));
+		const activities: string[] = [];
+		const result = await runVisualMaker({ brief: "b" }, { engine, headless, onActivity: (line) => activities.push(line) });
+		assert.equal(result.svg, SVG_1);
+		assert.deepEqual(headless.svgRenders, [SVG_1]);
+		assert.equal(headless.pythonRuns.length, 3, "blank code never reaches the sandbox");
+		const shown = (id: string) => toolResultOf(contexts[2]!, id);
+		assert.equal(resultText(shown("p1")), `ERROR: ${traceback}\nYour current SVG is unchanged.\n\nPrinted output:\nbefore`);
+		assert.equal(resultText(shown("p2")), "ERROR: Time limit reached; Python was stopped.\nYour current SVG is unchanged.");
+		assert.equal(resultText(shown("p3")), `ERROR: svg mode needs exactly one open matplotlib figure; 2 are open.\nYour current SVG is unchanged.\n\nFigure report:\n${twoFigures}`);
+		assert.equal(resultText(shown("p4")), "ERROR: expected Python source in the `code` field.");
+		for (const id of ["p1", "p2", "p3", "p4"]) assert.equal(shown(id).isError, true, id);
+		assert.equal(activities.filter((line) => line === "运行 Python：出错").length, 3);
+	});
+
+	it("an unavailable sandbox is a tool error, not a refused job: the maker carries on by hand", async () => {
+		const svgs = fakeHeadless();
+		const calls: PythonRequest[] = [];
+		const headless: HeadlessApi = {
+			...noChromeHeadless(),
+			renderSvg: svgs.renderSvg,
+			runPython: async (request) => {
+				calls.push(request);
+				if (calls.length === 1) return failure("Python sandbox unavailable: the app's browser helper could not start.");
+				throw new Error("helper went away");
+			},
+		};
+		const { engine, contexts } = recording(scriptedModel([
+			{ toolCalls: [{ toolCallId: "p1", toolName: "run_python", input: { code: PLOT } }] },
+			{ toolCalls: [{ toolCallId: "p2", toolName: "run_python", input: { code: PLOT } }] },
+			{ toolCalls: [{ toolCallId: "w1", toolName: "write_svg", input: { svg: SVG_1 } }] },
+			{ toolCalls: [{ toolCallId: "r1", toolName: "render_svg", input: {} }] },
+			{ text: "Drawn by hand." },
+		]));
+		const result = await runVisualMaker({ brief: "b" }, { engine, headless });
+		assert.equal(result.svg, SVG_1);
+		assert.equal(result.notes, "Drawn by hand.");
+		assert.equal(resultText(toolResultOf(contexts[1]!, "p1")), "ERROR: Python sandbox unavailable: the app's browser helper could not start.\nYour current SVG is unchanged.");
+		assert.equal(resultText(toolResultOf(contexts[2]!, "p2")), "ERROR: The Python sandbox failed: helper went away\nYour current SVG is unchanged.");
+	});
+
+	it("run_python: an abort while Python runs ends the job, with no further model call", async () => {
+		const abort = new AbortController();
+		const headless: HeadlessApi = {
+			...fakeHeadless(),
+			runPython: async () => {
+				abort.abort(new Error("job aborted"));
+				throw abort.signal.reason;
+			},
+		};
+		let calls = 0;
+		const model = scriptedModel([
+			{ toolCalls: [{ toolCallId: "p1", toolName: "run_python", input: { code: PLOT } }] },
+			{ text: "never reached" },
+		]);
+		const result = await runVisualMaker({ brief: "b" }, { engine: model, headless, abortSignal: abort.signal, onUsage: () => calls++ });
+		assert.equal(result.svg, "");
+		assert.match(result.notes ?? "", /^FAILED: the maker crashed — job aborted/);
+		assert.equal(calls, 1);
+	});
 });
 
 // ─── 5. job runners + dispatch ───────────────────────────────────────────────
@@ -1074,6 +1308,36 @@ describe("tool + renderer registry wiring", () => {
 		assert.equal(Value.Check(pdfInputSchema, { path: "/tmp/doc.pdf", question: "q" }), true);
 		assert.equal(Value.Check(pdfInputSchema, { question: "q" }), false, "pdf requires a path");
 		assert.equal(Value.Check(pdfInputSchema, { path: "/tmp/doc.pdf" }), false, "pdf requires a question");
+	});
+
+	it("the visual description opens with the approved two sentences; the rest is unchanged", () => {
+		const tools = jobTools({ chatId: "chat_registry", jobStore, spawn: () => {} });
+		assert.equal(
+			tools.visual!.description,
+			"Dispatch a background sub-agent that makes ONE precise figure — hand-authored SVG, or computed with Python (numpy/matplotlib) — renders it, LOOKS at the render, and iterates until correct. " +
+				"Use it for exact spatial pictures auto-layout diagrams can't do: coordinate geometry, number lines, vectors, function plots, physical layouts, and plots that need annotation or several panels. " +
+				"For flows/relations/taxonomies write mermaid inline instead. " +
+				"Pass `image` (a learner image file) to have the maker annotate that picture — arrows, outlines, labels — instead. " +
+				"Pass `pdf` ({ path, page }) to annotate a figure on one page of a learner's PDF: the maker crops it from that page itself; " +
+				"name the exact page and describe the figure in the brief so the maker can find it. " +
+				"Local image and PDF paths follow File access settings; use ls to discover allowed folders. " +
+				"The call is ASYNC and fire-and-forget — it resolves immediately and your turn continues; the verified figure arrives later " +
+				"as a new message.",
+		);
+	});
+
+	it("the teacher's demos fragment routes shapes and computed plots in the approved words", () => {
+		const fragment = fs.readFileSync(path.join(import.meta.dirname, "../src/agent/prompts/teacher/50-demos.md"), "utf8");
+		assert.ok(fragment.startsWith(
+			"## Interactive demos and precise figures — build the instrument, don't describe it\n\n" +
+				"When the idea is a shape — a function, a distribution, a loss surface, a decision boundary — show it rather than describe it.\n\n" +
+				"If the concept is DYNAMIC — ",
+		));
+		assert.ok(fragment.includes(
+			"One idea per figure; the maker sees nothing else of the lesson. " +
+				"The maker can run Python to compute what it draws: use `visual` when the figure must be exactly right and read well — multi-panel or annotated plots, contour maps with an optimization path, labeled geometry. " +
+				"A standard single plot with nothing to annotate goes through `python` with `show: true` instead — it arrives immediately.\n\n### The async discipline",
+		));
 	});
 
 	it("the artifact renderer registry maps demo/visual to the W6 cards", () => {
