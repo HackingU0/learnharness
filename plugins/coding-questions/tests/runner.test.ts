@@ -145,6 +145,33 @@ test("passes argv literally with no shell expansion and inherits environment", a
   assert.equal(actual.home, process.env.HOME);
 });
 
+test("withholds credential-named variables and the desktop capability, keeping the rest of the environment", async (t) => {
+  const f = await fixture(t);
+  const withheld = {
+    OPENAI_API_KEY: "reflected provider key", HF_TOKEN: "token", LH_DESKTOP_API_SECRET: "desktop capability",
+    LH_DESKTOP_SERVER: "1", my_password: "password", Cloud_Credentials: "credentials",
+  };
+  const kept = { LH_CODING_RUNNER_KEPT: "a SECRET value under a plain name" };
+  const sentinels: Record<string, string> = { ...withheld, ...kept };
+  for (const [name, value] of Object.entries(sentinels)) {
+    const previous = process.env[name];
+    t.after(() => { if (previous === undefined) delete process.env[name]; else process.env[name] = previous; });
+    process.env[name] = value;
+  }
+  const inherited = ["PATH", "HOME", "LANG", "SystemRoot", "ComSpec", "PATHEXT"];
+  const source = `const names = JSON.parse(process.argv[1]); console.log(JSON.stringify({names: Object.keys(process.env), values: Object.fromEntries(names.map(name => [name, process.env[name] ?? null]))}))`;
+  const result = await runTests({ ...f, tests: nodeTests(source, [JSON.stringify([...Object.keys(sentinels), ...inherited])]) });
+  assert.equal(result.status, "passed");
+  const actual = JSON.parse(result.stdout);
+  // Also covers credential-named variables the launching environment already had.
+  assert.deepEqual(actual.names.filter((name: string) => /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|^LH_DESKTOP_/i.test(name)), []);
+  for (const name of Object.keys(withheld)) assert.equal(actual.values[name], null, name);
+  assert.equal(actual.values.LH_CODING_RUNNER_KEPT, kept.LH_CODING_RUNNER_KEPT);
+  for (const name of inherited) assert.equal(actual.values[name], process.env[name] ?? null, name);
+  // Only the child's copy is filtered; the server keeps its own environment.
+  for (const [name, value] of Object.entries(sentinels)) assert.equal(process.env[name], value, name);
+});
+
 test("uses normal PATH lookup instead of requiring an absolute program", async (t) => {
   const f = await fixture(t);
   const result = await runTests({ ...f, tests: { program: path.basename(process.execPath), args: ["-e", "process.stdout.write('found')"], code: "" } });

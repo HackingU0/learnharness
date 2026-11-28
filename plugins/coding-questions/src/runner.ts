@@ -5,6 +5,10 @@ import type { CodingTestResult, CodingTests } from "./test-result.ts";
 
 const TIMEOUT_MS = 30_000;
 const OUTPUT_LIMIT = 64 * 1024;
+// Defense in depth, not a sandbox: withhold credential-named variables (the
+// server env holds reflected provider keys) and the desktop API capability.
+// Matches names only, case-insensitively like Windows env names.
+const WITHHELD_ENV = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|^LH_DESKTOP_/i;
 
 function checkAbort(signal?: AbortSignal): void {
   if (signal?.aborted) throw new DOMException("Test run aborted", "AbortError");
@@ -59,10 +63,13 @@ async function observeProcess(
     ...(message === undefined ? {} : { message }),
   });
 
+  const env = { ...process.env };
+  for (const name of Object.keys(env)) if (WITHHELD_ENV.test(name)) delete env[name];
   let child;
   try {
     child = spawn(tests.program, tests.args, {
       cwd,
+      env,
       shell: false,
       // A separate POSIX process group lets us kill descendants even when the
       // driver exits first and its descendants still hold our output pipes.
