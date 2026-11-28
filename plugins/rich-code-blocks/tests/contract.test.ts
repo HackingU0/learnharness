@@ -41,9 +41,9 @@ test("technical-diagram instructions cover the observed TeX authoring failures",
   assert.match(instructions, /labels in ASCII text or math only, even when replying in Chinese: the TeX engine cannot typeset Chinese/);
   assert.match(instructions, /only PGFPlots libraries available are fillbetween, groupplots, polar and statistics/);
   assert.match(instructions, /gnuplot, contour gnuplot and shader=interp are not available/);
-  // Owner-approved follow-ups: name \bm's package, and keep contour/trajectory figures out of tikz.
+  // Owner-approved follow-ups: name \bm's package, and say which contours tikz cannot compute (owner correction 2026-11-28: contour prepared and hand-coordinate paths do work).
   assert.ok(instructions.includes("for \\mathbb, also load \\usepackage{amssymb}; for \\bm, also load \\usepackage{bm}. Declare needed TikZ libraries"));
-  assert.ok(instructions.includes("shader=interp are not available. PGFPlots here cannot draw contour lines or iterated trajectories (e.g. gradient-descent paths); don't attempt them in tikz."));
+  assert.ok(instructions.includes("shader=interp are not available. PGFPlots here cannot compute contour lines of a function (contour gnuplot, contour lua, contour filled); draw contours only from given data (contour prepared)."));
 });
 
 test("UTF-8 source/output bounds are enforced without trimming valid payloads", () => {

@@ -35,7 +35,7 @@ import {
   type PluginConfig,
   type StreamdownProps,
 } from "streamdown";
-import { MarkdownLabelContext, mdComponents } from "@/components/md-blocks";
+import { MarkdownNoControlsContext, mdComponents } from "@/components/md-blocks";
 import { healOverescapedCommands, repairMathForDisplay, restoreMathEscapes, transformMathDelimiters } from "@/src/core";
 import { rehypeGluePunctuation } from "@/components/md-nobreak";
 import { tr } from "@/src/core";
@@ -331,9 +331,12 @@ export const MessageBranchPage = ({
 
 export type MessageResponseProps = ComponentProps<typeof Streamdown> & {
   /** A short label field (option row, table cell, node name, strand), not
-   * prose (owner decision): a one-line `$$…$$` stays inline, and display
-   * math gets no copy button, which could nest inside an option <button>. */
+   * prose (owner decision): a one-line `$$…$$` stays inline. */
   label?: boolean;
+  /** Rendered inside an interactive ancestor such as a quiz option <button>
+   * (owner decision 2026-11-28): no copy/expand/retry controls, which would
+   * nest a <button> in the option. */
+  noControls?: boolean;
 };
 
 // Type-only version skew: @streamdown/code bundles shiki@3 types while
@@ -393,7 +396,7 @@ export const streamdownRehypePlugins = [
 ] as NonNullable<StreamdownProps["rehypePlugins"]>;
 
 export const MessageResponse = memo(
-  ({ className, children, label, ...props }: MessageResponseProps) => {
+  ({ className, children, label, noControls, ...props }: MessageResponseProps) => {
     // Legacy backslash delimiters are converted in a single linear scan;
     // native dollar math passes through to Streamdown unchanged, apart from
     // the column-0 `$$` fencing above. Incomplete legacy spans are left for
@@ -420,12 +423,13 @@ export const MessageResponse = memo(
         {content}
       </Streamdown>
     );
-    return label ? <MarkdownLabelContext.Provider value>{response}</MarkdownLabelContext.Provider> : response;
+    return noControls ? <MarkdownNoControlsContext.Provider value>{response}</MarkdownNoControlsContext.Provider> : response;
   },
   (prevProps, nextProps) =>
     prevProps.children === nextProps.children &&
     nextProps.isAnimating === prevProps.isAnimating &&
-    nextProps.label === prevProps.label
+    nextProps.label === prevProps.label &&
+    nextProps.noControls === prevProps.noControls
 );
 
 MessageResponse.displayName = "MessageResponse";

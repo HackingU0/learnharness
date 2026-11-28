@@ -49,10 +49,11 @@ import { tr } from "@/src/core";
  * transcript rendering (including SSR/static Streamdown) stays interactive. */
 export const MarkdownDisplayOnlyContext = createContext(false);
 
-/** Short label fields (MessageResponse's `label`): these can sit inside an
- * interactive ancestor such as an option <button>, where the display-math
- * copy <button> is invalid HTML and its click bubbles to the option. */
-export const MarkdownLabelContext = createContext(false);
+/** Markdown rendered inside an interactive ancestor such as a quiz option
+ * <button> (MessageResponse's `noControls`, owner decision 2026-11-28): no copy,
+ * expand or retry controls there — a <button> inside a <button> is invalid
+ * HTML and its click bubbles to the option. Other surfaces keep their controls. */
+export const MarkdownNoControlsContext = createContext(false);
 
 // ─── The one affordance: the hover-reveal corner copy ────────────────────────
 
@@ -149,7 +150,10 @@ export function codeSource(children: ReactNode): string {
  *  chrome, no zoom pill — zoom/pan lives in the session overlay. While the
  *  fence is still streaming, a quiet skeleton avoids doomed parses. */
 function MermaidInline({ chart }: { chart: string }) {
-	const displayOnly = useContext(MarkdownDisplayOnlyContext);
+	// Inside an option <button> (MarkdownNoControlsContext): no controls.
+	const displayOnlyContext = useContext(MarkdownDisplayOnlyContext);
+	const noControls = useContext(MarkdownNoControlsContext);
+	const displayOnly = displayOnlyContext || noControls;
 	const chartId = useId();
 	const holderRef = useRef<HTMLDivElement>(null);
 	const [attempt, setAttempt] = useState(0);
@@ -228,6 +232,7 @@ function MermaidInline({ chart }: { chart: string }) {
  *  (data-streamdown="code-block"…). */
 export function MarkdownCode(props: ComponentProps<"code"> & ExtraProps) {
 	const displayOnly = useContext(MarkdownDisplayOnlyContext);
+	const noControls = useContext(MarkdownNoControlsContext);
 	const incomplete = useIsCodeFenceIncomplete();
 	const { children, className, node, ...rest } = props;
 
@@ -251,7 +256,7 @@ export function MarkdownCode(props: ComponentProps<"code"> & ExtraProps) {
 	const lineNumbers = !/\bnoLineNumbers\b/.test(meta);
 	const fallback = (
 		<div className="group/md relative" data-testid="md-code">
-			{!displayOnly && <CopyCorner className="absolute top-1.5 right-2 z-10" getText={() => source} label={tr("复制代码", "Copy code")} />}
+			{!displayOnly && !noControls && <CopyCorner className="absolute top-1.5 right-2 z-10" getText={() => source} label={tr("复制代码", "Copy code")} />}
 			<CodeBlock
 				code={source}
 				language={language}
@@ -370,11 +375,12 @@ export function MarkdownBlockquote(props: ComponentProps<"blockquote"> & ExtraPr
  *  serializes the REAL DOM table (the library's own extractor → Markdown). */
 export function MarkdownTable(props: ComponentProps<"table"> & ExtraProps) {
 	const displayOnly = useContext(MarkdownDisplayOnlyContext);
+	const noControls = useContext(MarkdownNoControlsContext);
 	const { children, node, ...rest } = props;
 	const ref = useRef<HTMLTableElement>(null);
 	return (
 		<div className="group/md relative my-4" data-testid="md-table">
-			{!displayOnly && <CopyCorner
+			{!displayOnly && !noControls && <CopyCorner
 				// Contained in the table's top-right corner (owner note, 2026-09-19:
 				// the old -top-3 lifted only half the 24px button above the 12px
 				// offset, so it straddled the top outline). 4px inset, z above the
@@ -411,7 +417,7 @@ export function MarkdownTable(props: ComponentProps<"table"> & ExtraProps) {
  *  Every other span passes through untouched. */
 export function MathDisplay(props: ComponentProps<"span"> & ExtraProps) {
 	const displayOnly = useContext(MarkdownDisplayOnlyContext);
-	const label = useContext(MarkdownLabelContext);
+	const noControls = useContext(MarkdownNoControlsContext);
 	const { children, className, node, ...rest } = props;
 	const ref = useRef<HTMLSpanElement>(null);
 	if (!className?.includes("katex-display")) {
@@ -430,7 +436,7 @@ export function MathDisplay(props: ComponentProps<"span"> & ExtraProps) {
 		// nor copies; everything else works). display:block gives the corner a
 		// real box; z-10 keeps it above the equation spans it overlays.
 		<span className="group/md relative block z-0" data-testid="md-math">
-			{!displayOnly && !label && <CopyCorner
+			{!displayOnly && !noControls && <CopyCorner
 				className="absolute top-0 right-0 z-10"
 				label={tr("复制公式源码", "Copy equation source")}
 				getText={() => ref.current?.querySelector(".katex[data-tex]")?.getAttribute("data-tex")

@@ -946,7 +946,7 @@ function QuestionDockForm({
 								)}
 							</span>
 							<span>
-								<ToolContentResponse label>{opt.label}</ToolContentResponse>
+								<ToolContentResponse label noControls>{opt.label}</ToolContentResponse>
 								{kind !== "quiz" && opt.description && (
 									// Option subtext renders in Source Sans 3 (owner's mockup);
 									// the "I don't know" copy stays JetBrains Mono. QUIZ options render
@@ -955,7 +955,7 @@ function QuestionDockForm({
 									// records must not leak either. Same MessageResponse path as the
 									// label (owner, 2026-10-12): descriptions are full markdown —
 									// LaTeX included — not plain text.
-									<ToolContentResponse label className="lh-prose block text-xs text-muted-foreground">
+									<ToolContentResponse label noControls className="lh-prose block text-xs text-muted-foreground">
 										{opt.description}
 									</ToolContentResponse>
 								)}

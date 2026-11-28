@@ -1,7 +1,8 @@
 /** Label surfaces (owner decision, Phase 1 follow-up): short tool fields such
  * as option labels and strands keep a whole-field one-line `$$…$$` inline,
- * as before column-0 promotion, and their display math has no copy button,
- * which would nest inside an option <button>. Prose fields keep both. */
+ * as before column-0 promotion. Only Markdown inside a quiz option <button>
+ * (noControls, owner decision 2026-11-28) loses its copy/expand controls, which
+ * would nest a <button> in the option; other labels keep them. */
 import React from "react";
 (globalThis as Record<string, unknown>).React = React;
 
@@ -40,9 +41,10 @@ const ask = { question: quarter, options: [{ label: "A", description: half }, { 
 const expected = { display: [tex`\frac{1}{4}`, tex`\frac{1}{3}`], inline: [tex`\frac{1}{2}`], copies: 1, nested: 0 };
 
 describe("label surfaces keep a one-line $$…$$ inline and give display math no copy button", () => {
-	it("the label prop: one-liners stay inline, display math loses only its copy button", () => {
+	it("label keeps one-liners inline; noControls drops only the copy button", () => {
 		assert.deepEqual(math(render(<ToolContentResponse label>{half}</ToolContentResponse>)), { display: [], inline: [tex`\frac{1}{2}`], copies: 0, nested: 0 });
-		const display = render(<ToolContentResponse label>{third}</ToolContentResponse>);
+		assert.deepEqual(math(render(<ToolContentResponse label>{third}</ToolContentResponse>)), { display: [tex`\frac{1}{3}`], inline: [], copies: 1, nested: 0 });
+		const display = render(<ToolContentResponse label noControls>{third}</ToolContentResponse>);
 		assert.deepEqual(math(display), { display: [tex`\frac{1}{3}`], inline: [], copies: 0, nested: 0 });
 		assert.ok(display.includes('data-testid="md-math"'), "the display wrapper stays");
 		assert.deepEqual(math(render(<ToolContentResponse>{half}</ToolContentResponse>)), { display: [tex`\frac{1}{2}`], inline: [], copies: 1, nested: 0 });
@@ -53,19 +55,38 @@ describe("label surfaces keep a one-line $$…$$ inline and give display math no
 		assert.deepEqual(math(dock("ask_user_question", ask)), expected);
 	});
 
-	it("AnsweredCard option rows and descriptions; the question keeps display and copy", () => {
+	it("AnsweredCard option rows and descriptions are labels but not buttons: they keep their copy buttons", () => {
 		const options = normalizeOptions(quiz.options);
 		const quizData: QuestionData = { id: "q", kind: "quiz", question: quiz.question, mode: "single-select", options,
 			correctIndices: resolveCorrect(quiz.correctAnswer, options).indices, explanation: quiz.explanation, createdAt: "2026-11-28T00:00:00.000Z" };
-		assert.deepEqual(math(render(<AnsweredCard answer={buildAnswer(quizData, { values: [half] })} input={quiz} />)), expected);
+		const answered = { ...expected, copies: 2 }; // the question's and the \[…\] option's
+		assert.deepEqual(math(render(<AnsweredCard answer={buildAnswer(quizData, { values: [half] })} input={quiz} />)), answered);
 		const askData: QuestionData = { id: "a", kind: "ask", question: ask.question, mode: "single-select",
 			options: normalizeOptions(ask.options), createdAt: "2026-11-28T00:00:00.000Z" };
-		assert.deepEqual(math(render(<AnsweredCard answer={buildAnswer(askData, { values: ["A"] })} input={ask} />)), expected);
+		assert.deepEqual(math(render(<AnsweredCard answer={buildAnswer(askData, { values: ["A"] })} input={ask} />)), answered);
 	});
 
 	it("probe-done strands and graph node names; their prose fields keep display and copy", () => {
 		const probe = <ProbeDoneCard part={{ state: "output-available", input: { assessment: { strands: [{ strand: half, assessment: quarter }] } }, output: { ok: true } } as never} />;
 		assert.deepEqual(math(render(probe)), { display: [tex`\frac{1}{4}`], inline: [tex`\frac{1}{2}`], copies: 1, nested: 0 });
 		assert.deepEqual(math(render(<NodeCardText name={half} statement={quarter} />)), { display: [tex`\frac{1}{4}`], inline: [tex`\frac{1}{2}`], copies: 1, nested: 0 });
+	});
+
+	// Owner decision (2026-11-28): the same goes for code/table copy buttons and the
+	// mermaid controls — a label never gets a control that would nest in its <button>.
+	it("code blocks, tables and mermaid in an option label get no controls; the prose question keeps them", () => {
+		const code = "```python\nprint(1)\n```";
+		const table = "| a | b |\n|---|---|\n| 1 | 2 |";
+		const chart = "```mermaid\nflowchart LR\n  A --> B\n```";
+		for (const body of [code, table, chart]) {
+			const html = dock("quiz", { question: body, options: [{ label: body }, { label: "x" }], correctAnswer: "x", explanation: "e" });
+			const { document } = parseHTML(`<html><body>${html}</body></html>`);
+			assert.equal(document.querySelectorAll("button button").length, 0, `no nested buttons for ${JSON.stringify(body)}`);
+			assert.equal(document.querySelectorAll('button [data-testid="md-copy"], button [data-testid="md-mermaid-expand"]').length, 0);
+			const label = render(<ToolContentResponse label noControls>{body}</ToolContentResponse>);
+			assert.ok(!label.includes('data-testid="md-copy"') && !label.includes('data-testid="md-mermaid-expand"'), `noControls: no controls for ${JSON.stringify(body)}`);
+			const prose = render(<ToolContentResponse>{body}</ToolContentResponse>);
+			assert.ok(prose.includes('data-testid="md-copy"'), `prose keeps its copy button for ${JSON.stringify(body)}`);
+		}
 	});
 });

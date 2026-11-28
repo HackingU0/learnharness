@@ -26,7 +26,7 @@
 - 宏清单：
   - `\E \Var \Cov \KL \softmax \sigmoid \relu \diag \rank \sgn \indep \tr \Tr \Q \C \hdots \mbox`
   - `\norm`、`\abs`：用 `\@ifstar` 实现，支持可选的尺寸参数
-  - `\DeclareMathOperator`：不带星号的版本
+  - `\DeclareMathOperator`（后经批准，也支持带星号的 `\DeclareMathOperator*`，见第 7 节）
   - `\label`：直接吞掉
   - `\mathbbm`、`\mathds`：映射为 `\mathbb`
 - **指示函数**：`\1`、`\mathbbm{1}`、`\mathds{1}`、`\mathbb{1}` 都显示为 𝟙。
@@ -216,7 +216,7 @@
   - 疑似少打反斜杠的单行 `$$\nabla…$$` 继续显示报错；
   - 支持 `\DeclareMathOperator*` 和 `\newcommand*`；
   - 随 bm.sty 一起附带 LaTeX Tools Bundle 源码；
-  - TikZ 指令加上 `\bm`、标签只用 ASCII、以及“画不了等高线”这几句。
+  - TikZ 指令加上 `\bm`、标签只用 ASCII，并说明它算不出函数的等高线（只能根据给定数据画，即 contour prepared；最初那句“画不了等高线和迭代轨迹”实测不准，已更正）。
 - **阶段 2 收尾**：
   - 后台验证页不允许自己跳出 about:blank，并改用独立的浏览器配置目录；
   - 服务器给插件练习题的出题调用打标记，网页不再显示出题调用的输入；出题中途被打断的题只显示题干；
