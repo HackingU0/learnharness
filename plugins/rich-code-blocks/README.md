@@ -41,7 +41,7 @@ cp -R ../../types/. .sdk/
 npm run build
 ```
 
-构建输出直接写入本项目的 **`dist/`**，而不是 `dist/<id>/`。它会打包 JavaScript 和本地的 TeX/WASM/字体，并复制许可证声明。清理会拒绝符号链接形式的 `dist/` 和放错位置的 `dist/data/`，并保留同级的 `data/`。构建不会安装、启用或更新核心插件，不会构建/重启宿主，也不会启用任何记谱类别。
+构建输出直接写入本项目的 **`dist/`**，而不是 `dist/<id>/`。它会打包 JavaScript 和本地的 TeX/WASM/字体，把 `src/tex/` 中的原版 TeX 文件加入宏包归档，并复制许可证声明。清理会拒绝符号链接形式的 `dist/` 和放错位置的 `dist/data/`，并保留同级的 `data/`。构建不会安装、启用或更新核心插件，不会构建/重启宿主，也不会启用任何记谱类别。
 
 ## 示例
 
@@ -123,11 +123,11 @@ C D E F | G A B c |]
 ```
 ````
 
-捆绑的引擎提供 standalone 文档类；不要添加 `\documentclass` 或 `\documentstyle`。每个代码块都必须自包含：在 `\begin{document}` 之前显式加载所需的宏包和 TikZ 库，最后以 `\end{document}` 结束。捆绑的宏包是可用的，但不会被自动加载；在另一个代码块中的声明不会延续过来。特别是，使用 `\text{...}` 的数学标签或对齐的方程需要加载 `\usepackage{amsmath}`。把图表环境直接放在 `document` 内，外面不要再套 `\[...\]`、`$$...$$` 或 `equation`。TikZ 节点标签可以使用 `$...$`；`tikzcd` 的单元格本身已处于数学模式。捆绑的 PGFPlots 版本为 **1.16**：请使用 `\pgfplotsset{compat=1.16}`，而不是 `compat=1.18` 或更新的版本。启用技术图表时，这些要求也会包含在摸底/老师/练习智能体的系统指令中。上游还包含配套的数学/数组/3D/chemfig 宏包，但它们并不是额外宣传的类别。本插件不提供原始 SVG/HTML/JS、shell、远程资源、上传数据文件或音频输入的途径。
+捆绑的引擎提供 standalone 文档类；不要添加 `\documentclass` 或 `\documentstyle`。每个代码块都必须自包含：在 `\begin{document}` 之前显式加载所需的宏包和 TikZ 库，最后以 `\end{document}` 结束。捆绑的宏包是可用的，但不会被自动加载；在另一个代码块中的声明不会延续过来。特别是，使用 `\text{...}` 的数学标签或对齐的方程需要加载 `\usepackage{amsmath}`，`\mathbb` 需要加载 `\usepackage{amssymb}`。把图表环境直接放在 `document` 内，外面不要再套 `\[...\]`、`$$...$$` 或 `equation`。TikZ 节点标签可以使用 `$...$`；`tikzcd` 的单元格本身已处于数学模式。每行源码保持在约 4,000 个字符以内（更长的行会撑爆引擎的输入缓冲区），长的坐标列表请分行写。标签只用 ASCII 文字和数学符号：引擎无法排版中文，中文写在代码块外的正文或图注里。捆绑的 PGFPlots 版本为 **1.16**：请使用 `\pgfplotsset{compat=1.16}`，而不是 `compat=1.18` 或更新的版本。可用的 PGFPlots 库只有 fillbetween、groupplots、polar 和 statistics（箱线图）；`\addplot gnuplot`、`contour gnuplot` 和 `shader=interp` 不可用。启用技术图表时，这些要求也会包含在摸底/老师/练习智能体的系统指令中。上游还包含配套的数学/数组/3D/chemfig 宏包，但它们并不是额外宣传的类别；`bm` 宏包和上述 PGFPlots 库是本插件补充的原版文件（见 [`THIRD-PARTY.md`](THIRD-PARTY.md)）。本插件不提供原始 SVG/HTML/JS、shell、远程资源、上传数据文件或音频输入的途径。
 
 ## 渲染兼容性与错误
 
-渲染器会为每个完整的 TikZ 代码块制作一份仅用于编译的副本。在字面的导言区中，它会移除多余的顶层 `\documentclass` 和 `\documentstyle` 声明（固定的 standalone 包装仍然掌管版面），并在 `\begin{document}` 之前紧接着提供 `amsmath`。在作者编写的宏包之后加载它，可以保留显式的宏包选项。文档类/样式选项不会被应用；它们不会选择另一个文档类。注释、分组的命令和文档内容不会被删除。会改变记号的 TeX 原语不会被展开，也不会被猜测。其他宏包/库仍需要声明。
+渲染器会为每个完整的 TikZ 代码块制作一份仅用于编译的副本。在字面的导言区中，它会移除多余的顶层 `\documentclass` 和 `\documentstyle` 声明（固定的 standalone 包装仍然掌管版面），并在 `\begin{document}` 之前紧接着提供 `amsmath`，以及两行 `\DeclareFontShape`：引擎缺少 5 磅的粗体数学字体（cmmib5、cmbsy5），小于 6 磅时改用缩小的 6 磅字体，否则 `\boldsymbol`、`\boldmath` 和 `\bm` 会一直卡到超时。在作者编写的宏包之后加载 `amsmath`，可以保留显式的宏包选项。文档类/样式选项不会被应用；它们不会选择另一个文档类。注释、分组的命令和文档内容不会被删除。会改变记号的 TeX 原语不会被展开，也不会被猜测。其他宏包/库仍需要声明。
 
 原始代码块、已保存的对话历史和模型指令保持不变。没有模型修复请求或重试循环。真正的编译失败会显示一段有长度上限的纯文本 TeX 诊断，并在可用时在宿主的可读源码回退内容旁边显示对应的原始源码行。完整的 TeX 输出记录和源码转储不会写入持久化日志。诊断消息限制为 **2 KiB UTF-8**；常规的 Worker 期限和输出检查仍然适用。
 

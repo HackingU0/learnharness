@@ -1,3 +1,8 @@
+/** The engine's DVI font table has no 5pt bold math fonts (cmmib5, cmbsy5), so
+ * any bold math (\boldsymbol, \boldmath, \bm) loads one for the scriptscript
+ * size and the compile never settles. Below 6pt, scale the 6pt fonts instead. */
+export const BOLD_MATH_FONTS = String.raw`\DeclareFontShape{OML}{cmm}{b}{it}{<-6>cmmib6<6><7><8><9>gen*cmmib<10->cmmib10}{}\DeclareFontShape{OMS}{cmsy}{b}{n}{<-6>cmbsy6<6><7><8><9>gen*cmbsy<10->cmbsy10}{}`;
+
 /** Compilation-only compatibility for the engine's fixed standalone format.
  * Keep line breaks intact so TeX's input line numbers still identify the saved
  * source. This scans literal preamble commands, not expanded TeX/macros. */
@@ -60,7 +65,7 @@ export function prepareTexSource(source: string): string {
     // Load AFTER authored package declarations, so e.g. amsmath[fleqn] or
     // mathtools keeps its options. Requiring an already loaded package with no
     // options is harmless. No extra newline means no diagnostic line drift.
-    prepared = prepared.slice(0, documentStart) + "\\usepackage{amsmath}" + prepared.slice(documentStart);
+    prepared = prepared.slice(0, documentStart) + BOLD_MATH_FONTS + "\\usepackage{amsmath}" + prepared.slice(documentStart);
   }
   for (const { start, end } of removals.reverse()) {
     prepared = prepared.slice(0, start) + source.slice(start, end).replace(/[^\r\n]/g, " ") + prepared.slice(end);

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import zlib from "node:zlib";
 import { build } from "esbuild";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -75,6 +76,19 @@ for (const file of ["manifest.json", "README.md", "LICENSE", "THIRD-PARTY.md"]) 
 fs.copyFileSync(path.join(root, "src/styles.css"), path.join(output, "styles.css"));
 const engine = path.join(root, "node_modules/isomorphic-tikzjax");
 fs.cpSync(path.join(engine, "tex"), path.join(output, "assets/tex"), { recursive: true });
+// Prepend the unmodified TeX additions in src/tex (see THIRD-PARTY.md) to the
+// engine's package archive as ustar entries; both loaders read it in order.
+const archive = zlib.gunzipSync(fs.readFileSync(path.join(engine, "tex/tex_files.tar.gz")));
+const additions = fs.readdirSync(path.join(root, "src/tex")).sort().flatMap(name => {
+  if (name.length > 99 || archive.includes(`./${name}\0`)) throw new Error(`Cannot add ${name} to the bundled TeX archive.`);
+  const data = fs.readFileSync(path.join(root, "src/tex", name)), header = Buffer.alloc(512);
+  header.write(name); header.write("0000644", 100); header.write("0000000", 108); header.write("0000000", 116);
+  header.write(data.length.toString(8).padStart(11, "0"), 124); header.write("00000000000", 136);
+  header.write(" ".repeat(8), 148); header.write("0", 156); header.write("ustar\u000000", 257);
+  header.write(header.reduce((sum, byte) => sum + byte, 0).toString(8).padStart(6, "0") + "\0 ", 148);
+  return [header, data, Buffer.alloc((512 - data.length % 512) % 512)];
+});
+fs.writeFileSync(path.join(output, "assets/tex/tex_files.tar.gz"), zlib.gzipSync(Buffer.concat([...additions, archive]), { level: 9 }));
 fs.cpSync(path.join(engine, "css/bakoma"), path.join(output, "assets/fonts/bakoma"), { recursive: true });
 const fontCss = fs.readFileSync(path.join(engine, "css/fonts.css"), "utf8").replace(/font-family:\s*([a-zA-Z0-9_-]+);/g, "font-family: rich-code-blocks-font-$1;");
 fs.writeFileSync(path.join(output, "assets/fonts/fonts.css"), fontCss);

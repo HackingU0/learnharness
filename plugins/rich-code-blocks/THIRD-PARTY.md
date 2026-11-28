@@ -22,7 +22,9 @@ Primary rendering dependencies:
 
 The isomorphic-tikzjax distribution supplies the bundled TeX/WASM image, package
 archive, and fonts. Upstream credits TikZJax / kisonecat and artisticat1's
-`output-single-file` build. The original image/archive is copied unchanged.
+`output-single-file` build. The original image is copied unchanged. The build
+prepends the TeX additions below to the package archive; its upstream entries
+stay byte-identical, and the build refuses to replace one.
 
 Other bundled JavaScript dependencies (versions are fixed in package-lock.json):
 chroma-js (BSD-3-Clause AND Apache-2.0, including ColorBrewer material by Cynthia
@@ -30,6 +32,29 @@ Brewer, Mark Harrower and The Pennsylvania State University), buffer (MIT), base
 md5 (BSD-3-Clause), charenc (BSD-3-Clause), crypt (BSD-3-Clause), is-buffer (MIT),
 and pako (MIT/Zlib). Their upstream notices are copied into `licenses/`, along
 with the complete Apache-2.0 text for ColorBrewer (not merely its license URL).
+
+## TeX additions
+
+`src/tex/` holds unmodified upstream files:
+
+- **PGFPlots 1.16 libraries** fillbetween, groupplots, polar and statistics,
+  from the same release as the archive's PGFPlots core (tag `1.16`,
+  https://github.com/pgf-tikz/pgfplots/tree/1.16):
+  `tikzlibrarypgfplots.{fillbetween,decorations.softclip,groupplots,polar,statistics}.code.tex`
+  from `tex/generic/pgfplots/libs/`, and `tikzlibraryfillbetween.code.tex`,
+  `tikzlibrarydecorations.softclip.code.tex` and `pgflibraryfillbetween.code.tex`
+  from `tex/generic/pgfplots/pgfcontrib/`. GPL-3.0-or-later, Copyright Christian
+  Feuersänger (groupplots: Nick Papior Andersen); `pgflibraryfillbetween.code.tex`
+  is LPPL and/or GNU FDL, used here under LPPL-1.3c.
+- **bm.sty v1.2d (2019/07/24)**, Standard LaTeX Tools Bundle, LPPL-1.3c or later,
+  Copyright The LaTeX3 Project, David Carlisle and Frank Mittelbach. The file as
+  distributed in TeX Live 2020 (`tools` package); its source `bm.dtx` is the same
+  in both 2020 LaTeX releases, including the February release of the engine's
+  format. The complete Tools Bundle: https://ctan.org/pkg/latex-tools and
+  `required/tools` in https://github.com/latex3/latex2e
+
+The GPL-3.0 text is `licenses/GPL-3.0.txt`; the complete LPPL-1.3c text is
+retained as `licenses/isomorphic-tikzjax-LICENSE`.
 
 ## Explicit static-browser adaptations
 

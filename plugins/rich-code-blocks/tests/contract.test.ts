@@ -25,7 +25,7 @@ test("technical-diagram instructions cover the observed TeX authoring failures",
   assert.match(instructions, /one self-contained TeX document/);
   assert.match(instructions, /supplies the standalone document class: never include \\documentclass or \\documentstyle/);
   assert.match(instructions, /package and library declarations before \\begin\{document\}, then the diagram, then \\end\{document\}/);
-  for (const name of ["tikz", "circuitikz", "tikz-cd", "pgfplots", "amsmath"]) {
+  for (const name of ["tikz", "circuitikz", "tikz-cd", "pgfplots", "amsmath", "amssymb"]) {
     assert.ok(instructions.includes(`\\usepackage{${name}}`), `Missing explicit package declaration: ${name}`);
   }
   assert.match(instructions, /\\text\{\.\.\.\} or aligned equations, also load \\usepackage\{amsmath\}/);
@@ -36,6 +36,11 @@ test("technical-diagram instructions cover the observed TeX authoring failures",
   assert.match(instructions, /bundled PGFPlots version is 1\.16/);
   assert.ok(instructions.includes("\\pgfplotsset{compat=1.16}"));
   assert.match(instructions, /do not request 1\.18 or another newer version/);
+  assert.match(instructions, /for \\mathbb, also load \\usepackage\{amssymb\}/);
+  assert.match(instructions, /every source line under about 4,000 characters/);
+  assert.match(instructions, /labels in ASCII text or math only, even when replying in Chinese: the TeX engine cannot typeset Chinese/);
+  assert.match(instructions, /only PGFPlots libraries available are fillbetween, groupplots, polar and statistics/);
+  assert.match(instructions, /gnuplot, contour gnuplot and shader=interp are not available/);
 });
 
 test("UTF-8 source/output bounds are enforced without trimming valid payloads", () => {
