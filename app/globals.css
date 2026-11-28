@@ -447,6 +447,12 @@ body {
 	overflow-y: hidden;
 }
 
+/* Equation numbers restart in each rendered Markdown block (KaTeX's own
+   stylesheet resets them only on body, so they ran across the page). */
+.lh-prose {
+	counter-reset: katexEqnNo mmlEqnNo;
+}
+
 /* Inline code and inline math never wrap on the session page (owner,
  * session-appearance-layout): a split box or formula reads badly. A span
  * moves to the next line whole; one wider than its column scrolls sideways

@@ -27,10 +27,14 @@
  *   Canvas and a temporary hidden DOM probe removed in `finally` (zero global
  *   mutable state).
  * - Invalid or untrusted TeX falls back cleanly to literal `$$...$$` text.
+ * - The shared ML macros (src/core/tex-macros.ts) apply only where Temml has
+ *   no command of that name (`TEMML_MACROS`); Temml's own `\norm`, `\tr`,
+ *   `\mathbb`, `\newcommand`... stay native.
  */
 
 import { render, type MathMarkup, type TextMeasurer } from "pele";
 import temml from "temml";
+import { texMacros } from "@/src/core";
 
 /** The chart's base font size (px) — pele sizes text relative to this, so
  *  the em display-width cap (md-blocks.tsx) divides by it to match the
@@ -55,6 +59,11 @@ const TEMML_OPTIONS = {
 	throwOnError: true,
 	maxSize: [25, 300] as [number, number],
 } as const;
+
+/** Shared macro names Temml already implements (its `\mathbb{1}` is already 𝟙). */
+const TEMML_NATIVE = new Set(["\\mathbb", "\\newcommand", "\\norm", "\\abs", "\\label", "\\rank", "\\sgn", "\\tr", "\\Tr"]);
+/** The shared macros Temml lacks. Copied per label: Temml writes \gdef into it. */
+export const TEMML_MACROS = Object.freeze(Object.fromEntries(Object.entries(texMacros()).filter(([name]) => !TEMML_NATIVE.has(name))));
 
 /** Fixed pure measurer used when `fontFamily` is undefined (SSR and initial
  *  client render before mount) so Node and browser emit identical SVG bytes. */
@@ -138,7 +147,7 @@ export function renderMermaid(chart: string, fontFamily?: string, idPrefix?: str
 		const math = (tex: string, size: number): MathMarkup | null => {
 			let html: string;
 			try {
-				html = temml.renderToString(tex, TEMML_OPTIONS);
+				html = temml.renderToString(tex, { ...TEMML_OPTIONS, macros: { ...TEMML_MACROS } });
 			} catch {
 				return null;
 			}

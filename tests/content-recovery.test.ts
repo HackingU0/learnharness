@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { repairMathForDisplay, restoreMathEscapes, transformMathDelimiters } from "../src/core/math-delims.ts";
+import { healOverescapedCommands, repairMathForDisplay, restoreMathEscapes, transformMathDelimiters } from "../src/core/math-delims.ts";
 
 const math = String.raw;
 test("document paragraphs and display framing recover without interpreting n-commands as newlines", () => {
@@ -93,6 +93,17 @@ test("Windows paths and correctly written n-commands are not document escapes", 
 test("declared n-prefixed macros are commands, not document escapes", () => {
 	const source = math`$\newcommand{\nThing}{x}\nThing$.\n\nNext.`;
 	assert.equal(repairMathForDisplay(source), math`$\newcommand{\nThing}{x}\nThing$.` + "\n\nNext.");
+	const operator = math`$\DeclareMathOperator{\nll}{NLL}\nll(x)$.\n\nNext.`;
+	assert.equal(repairMathForDisplay(operator), math`$\DeclareMathOperator{\nll}{NLL}\nll(x)$.` + "\n\nNext.");
+});
+test("shared ML macros are known commands: kept when written correctly, restored from JSON debris", () => {
+	const pair = math`$\norm{x}$ and $\norm{y}$`;
+	assert.equal(repairMathForDisplay(pair), pair);
+	assert.equal(restoreMathEscapes("$\tr(A)+\relu(x)$"), math`$\tr(A)+\relu(x)$`); // TAB + r, CR + elu
+	assert.equal(restoreMathEscapes("$$\n\tr(A)\n$$"), "$$\n" + math`\tr(A)` + "\n$$");
+	assert.equal(restoreMathEscapes("$\norm{x}$"), math`$\norm{x}$`); // inline LF + orm
+	assert.equal(restoreMathEscapes("$$\n\norm{x}\n$$"), "$$\n\norm{x}\n$$"); // display LF stays layout
+	assert.equal(healOverescapedCommands(math`$\\norm{x}$`), math`$\norm{x}$`);
 });
 test("partial recovery cannot turn otherwise parseable TeX into a missing-argument error", () => {
 	const source = math`$x\\frac{a}$`;
