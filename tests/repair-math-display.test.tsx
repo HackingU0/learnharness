@@ -141,6 +141,8 @@ describe("send_to_user prose — math-only repair", () => {
 	it("display math keeps a physical LF before an n-command (documented limitation); other prefixes recover", () => {
 		const decoded = JSON.parse('"$$\\n\\nabla f = \\frac{1}{2}\\n$$"') as string;
 		assert.deepEqual(math(prose(decoded)).annotations, ["\n" + "abla f = " + String.raw`\frac{1}{2}`]);
+		// A one-line `$$\nabla f$$` decodes to a bare opener with a content-line closer: same limitation, no error.
+		assert.deepEqual(math(prose(JSON.parse('"$$\\nabla f$$"') as string)), { annotations: ["abla f"], glyphs: "ablaf", errors: 0 });
 	});
 });
 
