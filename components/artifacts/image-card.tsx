@@ -60,15 +60,18 @@ export function ImageCard({ part }: ArtifactPartProps) {
 	return <StoredImageCard details={image} />;
 }
 
-function StoredImageCard({ details }: { details: ShowImageDetails }) {
+/** A session image snapshot, loaded by id (show_image; python's figures). */
+export function StoredImageCard({ details, figure = false }: { details: Pick<ShowImageDetails, "snapshotId" | "path" | "caption">; figure?: boolean }) {
 	const { image, failed } = useImageSnapshot(details.snapshotId);
 	if (!image) return <div className="my-4 text-sm text-muted-foreground" role="status">{failed ? tr("无法加载图片快照。", "Image snapshot could not be loaded.") : tr("正在加载图片…", "Loading image…")}</div>;
-	return <ImagePresentation image={{ ...image, path: details.path, caption: details.caption }} />;
+	return <ImagePresentation image={{ ...image, path: details.path, caption: details.caption }} figure={figure} />;
 }
 
-/** Resolved presentation shared by inline display, download and fullscreen. */
-export function ImagePresentation({ image }: { image: ImageSnapshot & Pick<ShowImageDetails, "path" | "caption"> }) {
+/** Resolved presentation shared by inline display, download and fullscreen.
+ *  `figure`: a generated figure (python) — labelled Figure, on white. */
+export function ImagePresentation({ image, figure = false }: { image: ImageSnapshot & Pick<ShowImageDetails, "path" | "caption">; figure?: boolean }) {
 	const overlay = useSessionMermaid();
+	const label = figure ? tr("插图", "Figure") : tr("图片", "Image");
 	const save = () => {
 		const bytes = Uint8Array.from(atob(image.data), (c) => c.charCodeAt(0));
 		downloadFile(imageDownloadName(image), bytes, image.mimeType);
@@ -78,12 +81,12 @@ export function ImagePresentation({ image }: { image: ImageSnapshot & Pick<ShowI
 		   proportionally, never enlarge it. The wrapper hugs its displayed width;
 		   w-0 + min-w-full keeps the caption from widening the card. */
 		<figure className="my-4 mx-auto w-fit max-w-full" data-testid="image-card">
-			<div className="w-fit max-w-full overflow-hidden rounded-lg">
+			<div className={figure ? "w-fit max-w-full overflow-hidden rounded-lg bg-white" : "w-fit max-w-full overflow-hidden rounded-lg"}>
 				{/* An in-memory image from the record; no Next image optimization. */}
 				{/* eslint-disable-next-line @next/next/no-img-element */}
 				<img
 					src={`data:${image.mimeType};base64,${image.data}`}
-					alt={image.caption ?? baseName(image.path)}
+					alt={image.caption ?? (figure ? label : baseName(image.path))}
 					width={image.width}
 					height={image.height}
 					className="block h-auto w-auto max-h-[60vh] max-w-full"
@@ -92,7 +95,7 @@ export function ImagePresentation({ image }: { image: ImageSnapshot & Pick<ShowI
 			</div>
 			<figcaption className="mt-2 flex w-0 min-w-full items-start justify-between gap-2">
 				<div className="flex min-w-0 items-baseline gap-2">
-					<span className="shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">{tr("图片", "Image")}</span>
+					<span className="shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</span>
 					{image.caption && (
 						<span className="text-sm text-muted-foreground" data-testid="image-caption">
 							{image.caption}

@@ -73,7 +73,8 @@ export const JOB_TOOLS = ["research", "demo", "visual"] as const;
 
 /** The tools a user may toggle off in settings — THE DEFINITIVE LIST
  *  (adjudicated 2026-09-19, P2 reconciliation: the sub-agent JOB tools
- *  only — research/demo/visual/pdf). Deliberately NOT toggleable, ever:
+ *  research/demo/visual/pdf; python joined with the owner's approval of the
+ *  ml-math plan, 2026-11-28 — on by default). Deliberately NOT toggleable, ever:
  *  quiz + ask_user_question (the prober's flow is graded-quiz brackets →
  *  probe_done; quiz-off would collapse the assessment and teaching
  *  doctrine is built on graded verification — the wedge danger), the
@@ -85,7 +86,7 @@ export const JOB_TOOLS = ["research", "demo", "visual"] as const;
  *  lenient for forward-compat. The names are the MODEL-FACING tool names
  *  (research, not researcher; pdf is the PDF-reader dispatch, sources v0
  *  2026-09). */
-export const TOGGLEABLE_TOOLS = ["research", "demo", "visual", "pdf"] as const;
+export const TOGGLEABLE_TOOLS = ["research", "demo", "visual", "pdf", "python"] as const;
 
 /** The keys the settings WRITE side accepts in agent.tools: the plain
  *  toggleables PLUS the quizzing-mechanics switch (`explain: true` arms
@@ -169,6 +170,7 @@ const ACTIVITY_LABELS: Record<string, string> = {
 	demo: tr("正在构建互动演示…", "Building a demo…"),
 	visual: tr("正在制作图示…", "Making a visual…"),
 	pdf: tr("正在阅读 PDF…", "Reading a PDF…"),
+	python: tr("正在运行 Python…", "Running Python…"),
 	plan_init: tr("正在制定学习计划…", "Drawing up the plan…"),
 	probe_done: tr("正在完成摸底评估…", "Concluding the assessment…"),
 };
