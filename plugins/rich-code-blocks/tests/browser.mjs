@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -16,6 +17,13 @@ const katexAssets = path.dirname(fileURLToPath(import.meta.resolve("katex")));
 assert.ok(fs.readFileSync(path.join(built, 'licenses/GPL-3.0.txt'), 'utf8').split('\n').length > 600, 'Ship the complete GPL text, not just an upstream MIT file.');
 assert.ok(fs.readFileSync(path.join(built, 'licenses/Apache-2.0.txt'), 'utf8').split('\n').length > 190, 'Ship the complete Apache text for ColorBrewer.');
 assert.match(fs.readFileSync(path.join(built, 'licenses/PyDvi-NOTICE.txt'), 'utf8'), /Fabrice Salvaire/);
+// Owner decision: bm.sty and array.sty may only be distributed with the LaTeX Tools Bundle; ship TeX Live 2020's (tools r56514) unchanged.
+const toolsBundle = path.join(built, 'licenses/latex-tools');
+assert.deepEqual(Object.fromEntries(fs.readdirSync(toolsBundle).map(name => [name, createHash('sha256').update(fs.readFileSync(path.join(toolsBundle, name))).digest('hex')])), {
+  'manifest.txt': '0315a8782a8b0f1dc97f8a8fbfd3168a7a7e06c23d1a80e1d7ac3af002234685',
+  'tools-overview.tex': '9ffa2d65c6081140557fc8c038567ee608ca3e4c516cbc92cae3ba5f10675bfb',
+  'tools.source.tar.xz': '2223b5d83df8dd742565bfa3fce9f1072eab11ec96a6276304b0211c1871fc21',
+}, 'Ship the complete, unmodified Tools Bundle source with bm.sty.');
 const chrome = process.env.CHROME_PATH ?? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"].find(file => fs.existsSync(file));
 if (!chrome) throw new Error("Set CHROME_PATH to a local Chrome/Chromium executable.");
 const evidence = fs.mkdtempSync(path.join(os.tmpdir(), "lh-rich-browser-"));
