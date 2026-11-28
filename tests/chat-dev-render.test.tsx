@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { renderToString } from "react-dom/server";
+import { parseHTML } from "linkedom";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime.js";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime.js";
 import { Chat } from "../components/chat.tsx";
@@ -11,6 +12,7 @@ import { ServerEventsProvider } from "../components/server-events.tsx";
 import { AppearanceProvider } from "../components/settings/appearance.tsx";
 import { SettingsDialogProvider } from "../components/settings/settings-dialog.tsx";
 import { SidebarProvider } from "../components/sidebar.tsx";
+import type { LhMessage } from "../src/core/native-messages.ts";
 import { DEFAULT_THEME } from "../src/core/themes.ts";
 
 // `next dev` server-renders every chat page with React's development build,
@@ -19,9 +21,9 @@ import { DEFAULT_THEME } from "../src/core/themes.ts";
 // Production builds skip the seal, so only dev broke. This renders the chat
 // the same way, inside the providers app/layout.tsx and AppShell give it.
 describe("chat server render (React development build)", () => {
-	it("renders an empty teaching chat without throwing", () => {
+	const render = (initialMessages: LhMessage[]) => {
 		const router = { bfcacheId: "fixture", back() {}, forward() {}, refresh() {}, hmrRefresh() {}, push() {}, replace() {}, async prefetch() {} };
-		const html = renderToString(
+		return renderToString(
 			<AppRouterContext.Provider value={router}>
 			<PathnameContext.Provider value="/chat/chat_dev_render">
 			<ServerEventsProvider>
@@ -31,7 +33,7 @@ describe("chat server render (React development build)", () => {
 							<ActivityProvider>
 								<InteractionLayersProvider>
 									<SettingsDialogProvider>
-										<Chat chatId="chat_dev_render" title="Dev render" kind="teach" initialMessages={[]} initialConfigured={false} />
+										<Chat chatId="chat_dev_render" title="Dev render" kind="teach" initialMessages={initialMessages} initialConfigured={false} />
 									</SettingsDialogProvider>
 								</InteractionLayersProvider>
 							</ActivityProvider>
@@ -42,6 +44,24 @@ describe("chat server render (React development build)", () => {
 			</PathnameContext.Provider>
 			</AppRouterContext.Provider>,
 		);
-		assert.match(html, /Dev render/);
+	};
+
+	it("renders an empty teaching chat without throwing", () => {
+		assert.match(render([]), /Dev render/);
+	});
+
+	it("repairs math only in send_to_user prose; ordinary text keeps the unrepaired renderer", () => {
+		// JSON.parse of an under-escaped argument: \n and \f became control characters.
+		const debris = JSON.parse('"$\\nabla f$ and $\\frac{1}{2}$"') as string;
+		const html = render([
+			{ id: "a1", role: "assistant", api: "faux", provider: "test", model: "claude-test", timestamp: 1, stopReason: "toolUse", content: [
+				{ type: "text", text: debris },
+				{ type: "toolCall", id: "s1", name: "send_to_user", arguments: { message: debris } },
+			] },
+			{ id: "r1", role: "toolResult", toolCallId: "s1", toolName: "send_to_user", content: [{ type: "text", text: "Message received for display." }], details: null, isError: false, timestamp: 2 },
+		] as unknown as LhMessage[]);
+		const passages = [...parseHTML(`<html><body>${html}</body></html>`).document.querySelectorAll(".lh-source-passage")];
+		const tex = passages.map((passage) => [...passage.querySelectorAll(".katex[data-tex]")].map((node) => node.getAttribute("data-tex")));
+		assert.deepEqual(tex, [["\n" + "abla f"], [String.raw`\nabla f`, String.raw`\frac{1}{2}`]]);
 	});
 });

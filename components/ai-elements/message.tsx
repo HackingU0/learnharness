@@ -36,7 +36,7 @@ import {
   type StreamdownProps,
 } from "streamdown";
 import { mdComponents } from "@/components/md-blocks";
-import { repairMathForDisplay, transformMathDelimiters } from "@/src/core";
+import { healOverescapedCommands, repairMathForDisplay, restoreMathEscapes, transformMathDelimiters } from "@/src/core";
 import { rehypeGluePunctuation } from "@/components/md-nobreak";
 import { tr } from "@/src/core";
 
@@ -338,7 +338,9 @@ export type MessageResponseProps = ComponentProps<typeof Streamdown>;
 // Standard dollar authoring (owner, 2026-10-12): $...$ inline, $$ fenced
 // on separate lines for display. transformMathDelimiters stays as the
 // compatibility reader for old \(...\)/\[...\] content; its two-dollar
-// output remains valid alongside native single-dollar math.
+// output remains valid alongside native single-dollar math. It also fences
+// two column-0 `$$` shapes models write (a one-line `$$…$$`, content on the
+// opener line).
 //
 // remark-breaks rides in the cjk plugin's remarkPluginsAfter slot (public
 // PluginConfig API): Streamdown's bare `remarkPlugins` PROP would REPLACE the
@@ -388,8 +390,9 @@ export const streamdownRehypePlugins = [
 export const MessageResponse = memo(
   ({ className, children, ...props }: MessageResponseProps) => {
     // Legacy backslash delimiters are converted in a single linear scan;
-    // native dollar math passes through to Streamdown unchanged. Incomplete
-    // legacy spans are left for a later render when their closer arrives.
+    // native dollar math passes through to Streamdown unchanged, apart from
+    // the column-0 `$$` fencing above. Incomplete legacy spans are left for
+    // a later render when their closer arrives.
     const content =
       typeof children === "string"
         ? transformMathDelimiters(children)
@@ -421,13 +424,26 @@ export const MessageResponse = memo(
 MessageResponse.displayName = "MessageResponse";
 
 /** Recovery is a tool-text presentation concern, not a shape/answer-data
- * transform. Ordinary assistant/user prose keeps MessageResponse unchanged. */
+ * transform. Ordinary assistant/user prose keeps MessageResponse unchanged;
+ * send_to_user prose takes the math-only ToolProseResponse below. */
 export function ToolContentResponse({ children, ...props }: MessageResponseProps) {
   return (
     <MessageResponse {...props}>
       {typeof children === "string" ? repairMathForDisplay(children) : children}
     </MessageResponse>
   );
+}
+
+/** send_to_user lesson prose arrives as a JSON tool argument, so its math can
+ * carry JSON-swallowed or doubled escapes. Repair inside math only: prose may
+ * legitimately show a literal `\n`, so document-layout decoding never runs.
+ * Memoized because this text streams. */
+export function ToolProseResponse({ children, ...props }: MessageResponseProps) {
+  const content = useMemo(
+    () => typeof children === "string" ? healOverescapedCommands(restoreMathEscapes(children)) : children,
+    [children],
+  );
+  return <MessageResponse {...props}>{content}</MessageResponse>;
 }
 
 export type MessageToolbarProps = ComponentProps<"div">;

@@ -35,13 +35,21 @@ function replaceEscapedDollars(content: string): string {
 }
 
 /** Read old \(...\)/\[...\] syntax without touching literal content or
- * reparsing native math as Markdown. Dollar authoring remains native. */
+ * reparsing native math as Markdown. Native dollars pass through except two
+ * `$$` shapes starting at column 0 (indented math keeps the list policy
+ * above): a line holding only `$$…$$` becomes a display block, and content
+ * on an opener line moves below it instead of being swallowed as fence meta. */
 export function transformMathDelimiters(markdown: string): string {
 	let offset = 0;
 	return readContentSpans(markdown).map(span => {
 		const start = offset; offset += span.raw.length;
 		if (span.kind !== "math") return span.raw;
 		if (span.open === "$") return "$" + replaceEscapedDollars(span.body) + span.close;
+		if (span.open === "$$" && (start === 0 || markdown[start - 1] === "\n")) {
+			if (span.display) return /\S/.test(span.body.slice(0, span.body.indexOf("\n"))) ? `$$\n${span.body.trimStart()}${span.close}` : span.raw;
+			const body = span.body.trim();
+			return body && !span.body.includes("\n") && /^[ \t]*(?:\r?\n|$)/.test(markdown.slice(offset)) ? `$$\n${body}\n$$` : span.raw;
+		}
 		if (span.open !== "\\(" && span.open !== "\\[") return span.raw;
 		const body = span.body.trim();
 		if (!body) return span.raw;

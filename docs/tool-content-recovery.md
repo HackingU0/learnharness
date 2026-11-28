@@ -6,6 +6,8 @@
 
 工具参数在呈现**之前**会依次经过形状解码、按 schema 转换、校验和清理。随后，`ToolContentResponse` 应用 `repairMathForDisplay` 和普通的 Markdown 渲染。教学/摸底问题、提问、回忆/讲解，以及练习的题目陈述/解答共享这条路径；普通的助手行文则不走这条路径。
 
+`send_to_user` 的正文（Claude 模型的老师/摸底讲课内容）也是工具参数，但它是行文，只走一半：`ToolProseResponse` 只跑作用于数学的 `restoreMathEscapes` 和 `healOverescapedCommands`，**不跑** `recoverDocumentLayout`，因为行文里本来就可能写着字面的 `\n`。修复结果按正文缓存。已知限制：display 公式里以 `\n` 开头的命令（如 `\nabla`）仍然修不好，因为 display 公式里的物理换行一律当作排版保留。
+
 恢复不得改变持久化的参数、选项标识、乱序、评分、学习者的答案或将来的答案快照。这些使用的是源自原文、经 schema 解析的内容。
 
 ## 支持的恢复
@@ -38,5 +40,6 @@
 - `tests/escaped-code-recovery.test.tsx`：编码特征、精确的代码复制内容、原生字面量/数学公式、预览，以及“待回答 → 已保存/已回答”过程中的原文保留。
 - `tests/tool-content-presentation.test.tsx`：合成语料、历史关联、歧义。
 - `tests/tool-content-interaction.test.tsx`：选择/提交/持久化/揭示以及段落。
+- `tests/repair-math-display.test.tsx`、`tests/chat-dev-render.test.tsx`：`send_to_user` 正文只修数学，行文里字面的 `\n` 保持原样。
 
 `scripts/replay-tool-rendering-corpus.ts` 可以离线重放另外提供的冻结语料，检查哈希以及原文/渲染/答案的保留情况。语料收集和更大规模的诊断运行不是单元测试的前置条件。Markdown、卡片、练习、形状和评分测试套件仍然相关。

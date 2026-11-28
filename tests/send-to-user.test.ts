@@ -175,6 +175,8 @@ describe("send_to_user transcript projection", () => {
 		assert.deepEqual(prose(view), ["Before.", "**The lesson.** $x = 1$", "After."]);
 		assert.equal(view[0]!.parts.find((p) => p.type === "reasoning")!.text, "Private reasoning.");
 		assert.deepEqual(view[0]!.parts.filter((p) => p.type === "text").map((p) => p.id), ["a1-t0", "a1-t1", "a1-t2"]);
+		assert.deepEqual(view[0]!.parts.filter((p) => p.type === "text").map((p) => p.sendToUser), [undefined, true, undefined],
+			"only delivered prose takes the math-only display repair");
 		assert.deepEqual(messages, before, "projection never rewrites native content");
 		assert.deepEqual(projectView(JSON.parse(JSON.stringify(messages))), view, "reload is identical, without consulting a provider gate");
 	});
