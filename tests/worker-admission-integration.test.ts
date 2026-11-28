@@ -69,6 +69,7 @@ const headless: HeadlessApi = {
 	renderSvg: async () => { throw new Error("unexpected render"); },
 	renderPdfPages: async () => { throw new Error("unexpected render"); },
 	runDemo: async () => { throw new Error("unexpected browser"); },
+	runPython: async () => { throw new Error("unexpected browser"); },
 };
 
 function memoryLedgers(): GraphStore {

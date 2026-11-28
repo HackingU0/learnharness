@@ -147,6 +147,9 @@ function fakeHeadless(): HeadlessApi & { svgCalls: string[] } {
 		runDemo: async () => {
 			throw new Error("unexpected demo run");
 		},
+		runPython: async () => {
+			throw new Error("unexpected demo run");
+		},
 		renderSvg: async (svg) => {
 			svgCalls.push(svg);
 			return raster(4, 3);

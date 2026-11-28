@@ -14,6 +14,7 @@ for (const name of ["chatgpt-credentials.json", "github-copilot-credentials.json
 			copyFileSync(new URL("../scripts/build-server.mjs", import.meta.url), path.join(root, "scripts", "build-server.mjs"));
 			copyFileSync(new URL("../scripts/build-core-plugins.mjs", import.meta.url), path.join(root, "scripts", "build-core-plugins.mjs"));
 			copyFileSync(new URL("../scripts/build-plugin-authoring.mjs", import.meta.url), path.join(root, "scripts", "build-plugin-authoring.mjs"));
+			copyFileSync(new URL("../scripts/setup-pyodide.mjs", import.meta.url), path.join(root, "scripts", "setup-pyodide.mjs"));
 			mkdirSync(path.join(root, "src", "core"), { recursive: true });
 			copyFileSync(new URL("../src/core/plugins.ts", import.meta.url), path.join(root, "src", "core", "plugins.ts"));
 			copyFileSync(new URL("../src/core/i18n.ts", import.meta.url), path.join(root, "src", "core", "i18n.ts"));

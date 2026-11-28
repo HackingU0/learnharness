@@ -90,6 +90,11 @@ function serverEntry() {
 // instance of this very binary, and before the LH_DEV_URL redirect — the
 // helper owns no user data at all.
 if (process.argv.includes("--browser-service")) {
+	// The helper's pages run model code: give its Chromium a profile of its
+	// own, never the app's (cookies, storage, caches). Before ready, so the
+	// default session lands there. An explicit --user-data-dir (the packaged
+	// smoke gate's scratch profile) is used as given.
+	if (!app.commandLine.hasSwitch("user-data-dir")) app.setPath("userData", path.join(app.getPath("userData"), "browser-service"));
 	const { waitForBrowserService } = require("./browser-service-readiness.cjs");
 	// Own the helper's entire startup lifetime, including the readiness wait.
 	const lifetime = new AbortController();

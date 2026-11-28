@@ -26,15 +26,15 @@ macOS 图标编译 `build/icon.icon` 需要 **macOS 26+ 和 Xcode 26+**。`actoo
    ELECTRON_RUN_AS_NODE=1 NODE_ENV=test npx electron --import tsx --test tests/pdf-native-render.test.ts tests/pdf-ops.test.ts tests/svg-native-render.test.ts tests/browser-service.test.ts
    ```
    这种环境变量前缀语法适用于 POSIX shell；CI 在所有操作系统上都使用 Bash。
-3. `npm run build`
+3. `npm run build`——先运行 `pyodide:setup`：Python 沙箱的 Pyodide 运行时（约 31 MB）已在 `vendor/pyodide/` 且校验通过就直接用，否则从 jsDelivr 下载并按 sha256 校验，所以构建机第一次需要网络。
 4. `node scripts/smoke-provider-runtime.mjs`——检查**整理之前的全新追踪结果**，包括原生服务商初始化和测试夹具负载，而不是真实的登录/生成。
-5. `node scripts/build-server.mjs`——复制静态资源、校验提示词资源、拒绝已知的数据/凭据泄漏，并且只删除独立运行根目录中的旧安装程序/开发用 Electron。
+5. `node scripts/build-server.mjs`——复制静态资源、校验提示词资源、拒绝已知的数据/凭据泄漏，并且只删除独立运行根目录中的旧安装程序/开发用 Electron。Python 沙箱的运行时、字体和许可说明没有完整进入追踪结果时，它也会拒绝。
 6. `node scripts/smoke-server.mjs --electron`——在 Electron 的 Node 下检查渲染器/互动演示的依赖、服务商、gzip 背压，以及隔离的独立 HTTP 启动。
 7. 按下文相应的本地/发布策略，用 Electron Builder 打包。
 
-外壳/更新器随 `app.asar` 一起发布；服务器/原生渲染器以未打包的 `extraResources` 形式发布。Pi/PDF/canvas/resvg/Photon 的动态资源在 [`next.config.ts`](../next.config.ts) 中显式追踪。追踪排除规则要尽量窄：宽泛的 `dist/**` 或 `data/**` 模式可能会删掉依赖的资源。整理阶段的防护措施不能代替对变更后负载的检查。
+外壳/更新器随 `app.asar` 一起发布；服务器/原生渲染器以未打包的 `extraResources` 形式发布。Pi/PDF/canvas/resvg/Photon 的动态资源和 Python 沙箱的 `vendor/`（约 34.6 MB，所有平台相同）在 [`next.config.ts`](../next.config.ts) 中显式追踪；第三方许可说明见 [`vendor/THIRD-PARTY.md`](../vendor/THIRD-PARTY.md)。追踪排除规则要尽量窄：宽泛的 `dist/**` 或 `data/**` 模式可能会删掉依赖的资源。整理阶段的防护措施不能代替对变更后负载的检查。
 
-发布工作流还会在宿主 Node 和打包后的 Electron 下检查来自**打包后**负载的服务商，然后使用应用的 Electron（Linux 上使用 Xvfb）检验互动演示助手。仅凭 HTTP 启动或目录输出无法测试这些惰性路径。
+发布工作流还会在宿主 Node 和打包后的 Electron 下检查来自**打包后**负载的服务商，然后使用应用的 Electron（Linux 上使用 Xvfb）检验互动演示助手：演示不能把页面导航走；Python 沙箱用负载里的运行时画出带中文标题的图且没有缺字警告，死循环到期限被停下、下一次调用照常可用，代码也连不上网络。仅凭 HTTP 启动或目录输出无法测试这些惰性路径。
 
 `smoke-image-runtime.mjs` 单独检查独立运行输出中合成的 Photon 进程内/工作器图像缩放。它接受 `--standalone <dir>` 和 `--runtime <binary>`；它**目前未被 CI/发布工作流调用**。
 

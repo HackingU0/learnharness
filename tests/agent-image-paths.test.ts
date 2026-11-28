@@ -113,6 +113,7 @@ function fakeHeadless(rendered: Buffer | ((page: number) => Buffer)) {
 		available: () => true,
 		unavailableReason: () => null,
 		runDemo: async () => { throw new Error("unexpected browser execution"); },
+		runPython: async () => { throw new Error("unexpected browser execution"); },
 		renderSvg: async (svg) => {
 			svgCalls.push(svg);
 			return typeof rendered === "function" ? rendered(1) : rendered;

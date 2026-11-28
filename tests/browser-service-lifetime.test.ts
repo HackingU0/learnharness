@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname } from "node:path";
+import * as path from "node:path";
 import { Readable } from "node:stream";
 import { describe, it } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
@@ -15,12 +15,12 @@ const mainFile = fileURLToPath(new URL("../electron/main.cjs", import.meta.url))
 const mainSource = readFileSync(mainFile, "utf8");
 const requireMain = createRequire(mainFile);
 
-function helperFixture(connected = true, channel = true) {
+function helperFixture(connected = true, channel = true, switches: Record<string, string> = {}) {
 	let allowAppReady!: () => void;
 	const appReady = new Promise<void>((resolve) => { allowAppReady = resolve; });
 	let allowReadiness!: () => void;
 	const readiness = new Promise<void>((resolve) => { allowReadiness = resolve; });
-	const state = { quits: 0, exits: [] as number[], windows: 0, readinessCalls: 0, stdinReads: 0, signal: undefined as AbortSignal | undefined, permissionsAtWindow: false };
+	const state = { quits: 0, exits: [] as number[], windows: 0, readinessCalls: 0, stdinReads: 0, signal: undefined as AbortSignal | undefined, permissionsAtWindow: false, paths: [] as [string, string][] };
 	const logs: string[] = [];
 	const errors: string[] = [];
 	// Match Electron 44's Windows override, not a native pipe.
@@ -32,7 +32,10 @@ function helperFixture(connected = true, channel = true) {
 	});
 	Object.defineProperty(process, "stdin", { get() { state.stdinReads++; return stdin; } });
 	const app = Object.assign(new EventEmitter(), {
-		setName() {}, commandLine: { appendSwitch() {} }, whenReady: () => appReady,
+		setName() {}, commandLine: { appendSwitch() {}, hasSwitch: (name: string) => name in switches },
+		getPath: (name: string) => (assert.equal(name, "userData"), path.join("/home", "user", "LearnHarness")),
+		setPath(name: string, value: string) { state.paths.push([name, value]); },
+		whenReady: () => appReady,
 		quit() { state.quits++; }, exit(code: number) { state.exits.push(code); },
 	});
 	type OpenHandler = (details: { url: string }) => object;
@@ -76,7 +79,7 @@ function helperFixture(connected = true, channel = true) {
 			: id === "node:net" ? net
 			: id === "./browser-service-readiness.cjs" ? { waitForBrowserService }
 			: requireMain(id),
-		process, __dirname: dirname(mainFile), AbortController,
+		process, __dirname: path.dirname(mainFile), AbortController,
 		console: { log: (line: string) => logs.push(line), error: (...parts: unknown[]) => errors.push(parts.join(" ")) },
 	}, { filename: mainFile });
 	return {
@@ -128,6 +131,15 @@ describe("browser-service IPC-owned lifetime", () => {
 		assert.equal(helper.state.quits, 1);
 		assert.equal(helper.state.windows, 0);
 		assert.deepEqual(helper.logs, []);
+	});
+
+	it("keeps its Chromium profile out of the app's, unless the command line names one", () => {
+		const own = helperFixture();
+		// Set while the module loads: before app-ready creates the default session.
+		assert.deepEqual(own.state.paths, [["userData", path.join("/home", "user", "LearnHarness", "browser-service")]]);
+		assert.equal(own.state.windows, 0);
+		// The packaged smoke gate passes its scratch profile explicitly.
+		assert.deepEqual(helperFixture(true, true, { "user-data-dir": "/scratch/browser-profile" }).state.paths, []);
 	});
 
 	it("denies every window open and permission before its page exists", async () => {

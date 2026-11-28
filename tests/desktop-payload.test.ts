@@ -12,6 +12,14 @@ import { seedAuthoringReferenceFixture } from "./helpers/plugin-authoring-fixtur
 const source = fs.readFileSync(new URL("../scripts/build-server.mjs", import.meta.url), "utf8");
 const STANDALONE = path.join(".next", "standalone");
 const PROMPT = path.join("src", "agent", "system-prompt.md");
+const SANDBOX_LOCK = { packages: {
+	numpy: { file_name: "numpy.whl", sha256: "n", depends: [] },
+	matplotlib: { file_name: "matplotlib.whl", sha256: "m", depends: ["numpy"] },
+	sympy: { file_name: "sympy.whl", sha256: "s", depends: ["mpmath"] },
+	mpmath: { file_name: "mpmath.whl", sha256: "a", depends: [] },
+} };
+const SANDBOX_RUNTIME = ["pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_stdlib.zip", "numpy.whl", "matplotlib.whl", "sympy.whl", "mpmath.whl"].map((file) => path.join("pyodide", file));
+const SANDBOX_FONTS = ["NotoSansSC-Regular.gb2312.otf", "NotoSansSC-Bold.gb2312.otf", "LICENSE", "README.md"];
 const AUTHORING_DOCS = [
 	"plugin-authoring.md", "plugin-architecture.md", "plugin-question-contract.md",
 	"plugin-problem-contract.md", "plugin-session-extension-contract.md", "plugin-tree-contract.md",
@@ -67,6 +75,13 @@ function withPayload(test: (fixture: {
 		write(path.join(STANDALONE, "src", "agent", "prompts", "teacher", "20-teaching.md"));
 		write(path.join(STANDALONE, "src", "agent", "prompts", "side-chat", "00-base.md"));
 		write(path.join(STANDALONE, "src", "agent", "prompts", "side-chat", "90-style.md"));
+		// The Python sandbox's traced runtime: a lock naming a small closure.
+		write("scripts/setup-pyodide.mjs", fs.readFileSync(new URL("../scripts/setup-pyodide.mjs", import.meta.url), "utf8"));
+		for (const file of SANDBOX_FONTS) write(path.join("vendor", "fonts", file));
+		for (const file of [...SANDBOX_RUNTIME, ...SANDBOX_FONTS.map((font) => path.join("fonts", font)), "THIRD-PARTY.md", path.join("licenses", "MPL-2.0.txt")]) {
+			write(path.join(STANDALONE, "vendor", file));
+		}
+		write(path.join(STANDALONE, "vendor", "pyodide", "pyodide-lock.json"), JSON.stringify(SANDBOX_LOCK));
 		test({ root, write, run: () => spawnSync(process.execPath, [path.join(root, "scripts", "build-server.mjs")], {
 			cwd: root, encoding: "utf8", timeout: 10_000,
 		}) });
@@ -208,6 +223,15 @@ describe("desktop standalone payload", () => {
 			if (mode === "missing") fs.rmSync(path.join(root, "core-plugins", "flashcards"), { recursive: true });
 			else write("core-plugins/ui-showcase/main.js");
 			assert.equal(run().status, 1);
+		});
+	});
+
+	it("refuses a payload whose Python sandbox runtime was not traced whole", () => {
+		for (const missing of [path.join("pyodide", "mpmath.whl"), path.join("pyodide", "pyodide-lock.json"), path.join("fonts", "NotoSansSC-Bold.gb2312.otf"), path.join("licenses", "MPL-2.0.txt")]) withPayload(({ root, run }) => {
+			fs.rmSync(path.join(root, STANDALONE, "vendor", missing));
+			const result = run();
+			assert.equal(result.status, 1, missing);
+			assert.match(String(result.stderr), /REFUSING: the Python sandbox runtime is incomplete/);
 		});
 	});
 
