@@ -66,7 +66,8 @@ function lifecycleFixture() {
 				if (!owner.alive) throw new Error(`dead helper ${id}: pages`);
 				return [page];
 			},
-			disconnect: async () => { disconnects++; },
+			// A client disconnect detaches every session it attached, the guard included.
+			disconnect: async () => { disconnects++; guards.clear(); },
 		} as unknown as Browser;
 		const handshake = () => proc.stdout.emit("data", Buffer.from(`BROWSER_SERVICE_CDP ${46000 + id}\n`));
 		/** Attached guards still filtering requests (the old page "request" listener). */

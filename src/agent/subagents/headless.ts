@@ -291,6 +291,7 @@ function onHelperPage<T>(
 		const pages = await helper.browser.pages();
 		const page = pages.find((p) => p.target().type() === "page");
 		if (!page) throw new Error("browser service: no page target");
+		let killed = false;
 		try {
 			return { value: await fn(page) };
 		} catch (error) {
@@ -298,6 +299,7 @@ function onHelperPage<T>(
 				// A failed retirement must never leave a live untrusted document
 				// on the shared target. The next job starts a fresh owned helper.
 				helper.proc.kill();
+				killed = true;
 				if (browserServiceProc === helper.proc) browserServiceProc = null;
 			}
 			throw error;
@@ -306,11 +308,15 @@ function onHelperPage<T>(
 			await page.goto("about:blank").catch(() => {});
 			// Disconnect, never close: the helper stays resident and the next job
 			// connects anew. A connection left open keeps receiving every later
-			// job's page events, so each one ran slower than the last.
-			try {
-				await helper.browser.disconnect();
-			} catch {
-				// Already gone with a killed helper.
+			// job's page events, so each one ran slower than the last. Not after
+			// a kill: disconnecting would detach the guard the unretired document
+			// must keep until the helper has exited (which closes the connection).
+			if (!killed) {
+				try {
+					await helper.browser.disconnect();
+				} catch {
+					// The connection already closed.
+				}
 			}
 		}
 	};
