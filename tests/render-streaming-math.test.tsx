@@ -5,13 +5,14 @@ import { describe, it } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createRoot } from "react-dom/client";
 import { parseHTML } from "linkedom";
-import { MessageResponse, ToolContentResponse } from "../components/ai-elements/message.tsx";
+import { MessageResponse, ToolContentResponse, ToolProseResponse } from "../components/ai-elements/message.tsx";
 import { Reasoning, ReasoningContent } from "../components/ai-elements/reasoning.tsx";
 import { transformMathDelimiters } from "../src/core/math-delims.ts";
 
 const surfaces = {
 	message: (source: string) => <MessageResponse>{source}</MessageResponse>,
 	tool: (source: string) => <ToolContentResponse>{source}</ToolContentResponse>,
+	prose: (source: string) => <ToolProseResponse>{source}</ToolProseResponse>,
 	reasoning: (source: string) => <Reasoning open><ReasoningContent>{source}</ReasoningContent></Reasoning>,
 };
 const documentFor = (element: React.ReactElement) =>
