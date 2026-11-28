@@ -931,6 +931,7 @@ export function NodeCardText({ name, statement }: Pick<GraphNode, "name" | "stat
 	return (
 		<>
 			<ToolContentResponse
+				label
 				mode="static"
 				className={`${NODE_CARD_TYPE} font-medium [--lh-prose-size:var(--text-sm)] [--lh-prose-leading:1.375]`}
 			>

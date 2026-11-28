@@ -39,8 +39,10 @@ function replaceEscapedDollars(content: string): string {
  * `$$` shapes starting at column 0 (indented math keeps the list policy
  * above): a line holding only `$$…$$` becomes a display block, content on
  * an opener line moves below it instead of being swallowed as fence meta,
- * and a closer written on the last content line gets its own line. */
-export function transformMathDelimiters(markdown: string): string {
+ * and a closer written on the last content line gets its own line.
+ * `promote: false` keeps the one-line `$$…$$` inline, as before that rule
+ * (owner decision: label surfaces and the one-line question preview). */
+export function transformMathDelimiters(markdown: string, { promote = true } = {}): string {
 	let offset = 0;
 	return readContentSpans(markdown).map(span => {
 		const start = offset; offset += span.raw.length;
@@ -52,7 +54,7 @@ export function transformMathDelimiters(markdown: string): string {
 				return /\n[ \t]*$/.test(span.body) ? span.raw : `$$${span.body}\n${span.close}`;
 			}
 			const body = span.body.trim();
-			return body && !span.body.includes("\n") && /^[ \t]*(?:\r?\n|$)/.test(markdown.slice(offset)) ? `$$\n${body}\n$$` : span.raw;
+			return promote && body && !span.body.includes("\n") && /^[ \t]*(?:\r?\n|$)/.test(markdown.slice(offset)) ? `$$\n${body}\n$$` : span.raw;
 		}
 		if (span.open !== "\\(" && span.open !== "\\[") return span.raw;
 		const body = span.body.trim();

@@ -49,6 +49,11 @@ import { tr } from "@/src/core";
  * transcript rendering (including SSR/static Streamdown) stays interactive. */
 export const MarkdownDisplayOnlyContext = createContext(false);
 
+/** Short label fields (MessageResponse's `label`): these can sit inside an
+ * interactive ancestor such as an option <button>, where the display-math
+ * copy <button> is invalid HTML and its click bubbles to the option. */
+export const MarkdownLabelContext = createContext(false);
+
 // ─── The one affordance: the hover-reveal corner copy ────────────────────────
 
 /** Clipboard write with a fallback: navigator.clipboard needs the
@@ -406,6 +411,7 @@ export function MarkdownTable(props: ComponentProps<"table"> & ExtraProps) {
  *  Every other span passes through untouched. */
 export function MathDisplay(props: ComponentProps<"span"> & ExtraProps) {
 	const displayOnly = useContext(MarkdownDisplayOnlyContext);
+	const label = useContext(MarkdownLabelContext);
 	const { children, className, node, ...rest } = props;
 	const ref = useRef<HTMLSpanElement>(null);
 	if (!className?.includes("katex-display")) {
@@ -424,7 +430,7 @@ export function MathDisplay(props: ComponentProps<"span"> & ExtraProps) {
 		// nor copies; everything else works). display:block gives the corner a
 		// real box; z-10 keeps it above the equation spans it overlays.
 		<span className="group/md relative block z-0" data-testid="md-math">
-			{!displayOnly && <CopyCorner
+			{!displayOnly && !label && <CopyCorner
 				className="absolute top-0 right-0 z-10"
 				label={tr("复制公式源码", "Copy equation source")}
 				getText={() => ref.current?.querySelector(".katex[data-tex]")?.getAttribute("data-tex")

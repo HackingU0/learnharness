@@ -65,6 +65,8 @@ describe("shared ML macros on every transcript surface", () => {
 		[tex`\DeclareMathOperator{\Tr}{Tr}\Tr(A)`, false, "Tr(A)"],
 		[tex`\DeclareMathOperator{\sgn}{signum}\sgn(x)`, false, "signum(x)"],
 		[tex`\DeclareMathOperator{\logit}{logit}\logit(p)`, false, "logit(p)"],
+		[tex`\DeclareMathOperator*{\argmax}{arg\,max}\argmax_x f(x)`, true],
+		[tex`\newcommand*{\vx}{\mathbf{x}}\vx^\top\vx`, false],
 		[tex`x^2 \label{eq:circle}`, true, "x2"],
 		[tex`\begin{align} a&=b \label{x}\\ c&=d \end{align}`, true],
 		[tex`\newcommand{\R}{\mathbb{R}} x\in\R`, false],
@@ -130,8 +132,21 @@ describe("shared ML macros on every transcript surface", () => {
 		}
 	});
 
+	it("supports the star forms: \\DeclareMathOperator* puts limits below, \\newcommand* is \\newcommand", () => {
+		// Owner decision (Phase 1 follow-up): these were pinned as visible errors in v1.
+		const html = (source: string) => katex.renderToString(source, { output: "html", displayMode: true, throwOnError: true, macros: texMacros() });
+		const declared = html(tex`\DeclareMathOperator*{\argmax}{arg\,max}\argmax_x f`);
+		assert.equal(declared, html(tex`\operatorname*{arg\,max}_x f`));
+		assert.notEqual(declared, html(tex`\DeclareMathOperator{\argmax}{arg\,max}\argmax_x f`), "the star is what moves the limits");
+		for (const [starred, plain] of [
+			[tex`\newcommand*{\pair}[2]{(#1,#2)}\pair{a}{b}`, tex`\newcommand{\pair}[2]{(#1,#2)}\pair{a}{b}`],
+			[tex`\newcommand*{\E}{\mathcal{E}}\E`, tex`\mathcal{E}`],
+			[tex`\newcommand *{\R}{\mathbb{Q}}\R`, tex`\mathbb{Q}`],
+		]) assert.equal(html(starred!), html(plain!), starred);
+	});
+
 	it("keeps unsupported forms visible errors, never silent misrenders", () => {
-		for (const source of [tex`\dv{f}{x}`, tex`\pdv{f}{x}{y}`, tex`\dv[2]{f}{x}`, tex`\DeclareMathOperator*{\amin}{arg\,min}\amin_x f`, tex`\newcommand*{\foo}{x}\foo`]) {
+		for (const source of [tex`\dv{f}{x}`, tex`\pdv{f}{x}{y}`, tex`\dv[2]{f}{x}`, tex`\newcommand*{x}{y}x`]) {
 			for (const [name, surface] of Object.entries(surfaces)) {
 				assert.ok(formulas(surface(`$${source}$`)).some(formula => formula.error), `${name}: ${source}`);
 			}
@@ -206,11 +221,17 @@ describe("diagram labels (Temml) take only the shared macros Temml lacks", () =>
 		};
 		assert.deepEqual(Object.keys(usage).sort(), Object.keys(TEMML_MACROS).sort());
 		const label = (math: string) => renderMermaid(`flowchart LR\nA["$$${math}$$"]`).svg ?? "";
-		for (const math of [...Object.values(usage), tex`\DeclareMathOperator{\Tr}{Tr}\Tr(A)`]) {
+		for (const math of [...Object.values(usage), tex`\DeclareMathOperator{\Tr}{Tr}\Tr(A)`, tex`\DeclareMathOperator*{\argmax}{arg\,max}\argmax_x f`]) {
 			assert.ok(label(math).includes('class="pele-math"'), math);
 		}
 		assert.ok(label(usage["\\1"]!).includes("\u{1D7D9}"));
 		assert.ok(label(usage["\\mathbbm"]!).includes("ℝ"));
+	});
+	it("gives the passed \\DeclareMathOperator its star form (owner decision)", () => {
+		const mathml = (source: string) => temml.renderToString(source, { displayMode: true, throwOnError: true, macros: { ...TEMML_MACROS } });
+		const declared = mathml(tex`\DeclareMathOperator*{\argmax}{arg\,max}\argmax_x f`);
+		assert.equal(declared, mathml(tex`\operatorname*{arg\,max}_x f`));
+		assert.notEqual(declared, mathml(tex`\DeclareMathOperator{\argmax}{arg\,max}\argmax_x f`));
 	});
 });
 

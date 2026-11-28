@@ -236,12 +236,12 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answe
 									</span>
 								)}
 								<span data-answered-option-label="" className={cn(!sel && "text-muted-foreground")}>
-									<ToolContentResponse>{opt.label}</ToolContentResponse>
+									<ToolContentResponse label>{opt.label}</ToolContentResponse>
 									{descByIndex.get(opt.index) && (
 										// Ask-option subtext (owner, 2026-10-12): same markdown path
 										// as the pending dock — LaTeX included. Quiz options carry
 										// none (owner ruling 2026-09-26); the map stays empty for them.
-										<ToolContentResponse className="lh-prose block text-xs text-muted-foreground">
+										<ToolContentResponse label className="lh-prose block text-xs text-muted-foreground">
 											{descByIndex.get(opt.index)}
 										</ToolContentResponse>
 									)}

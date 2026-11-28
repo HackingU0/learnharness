@@ -17,6 +17,8 @@ const escaped = (text: string, i: number) => {
 	return n % 2 === 1;
 };
 const runLength = (text: string, i: number, char: string) => { let n = 0; while (text[i + n] === char) n++; return n; };
+/** JSON decodes an under-escaped `\nabla` to a line break and `abla`. */
+const decodedNewlineCommand = (line: string) => { const word = /^[A-Za-z]+/.exec(line)?.[0]; return !!word && knownTexCommand("n" + word); };
 type MarkdownNode = { type: string; position?: { start: { offset?: number }; end: { offset?: number } }; children?: MarkdownNode[] };
 type LiteralRange = { start: number; end: number; escapedFence?: true };
 
@@ -127,7 +129,11 @@ export function readContentSpans(text: string): ContentSpan[] {
 			if (display) {
 				// A bare column-0 opener may also close at the end of a content
 				// line (`$$`⏎`x = 1$$`); micromark never closes it, display fences it.
-				const bare = before === "" && !/\S/.test(text.slice(i + size, eol < 0 ? text.length : eol));
+				// Debris guard (owner decision): not when that is the only content
+				// line and it starts with a word w where \n+w is a known command.
+				// That is an under-escaped `$$\nabla f$$` after JSON decoding, which
+				// stays the loud raw-source error; a legit `$$`⏎`u = at$$` stays too.
+				let bare = before === "" && !/\S/.test(text.slice(i + size, eol < 0 ? text.length : eol));
 				let start = eol;
 				while (start >= 0 && start < text.length) {
 					start++;
@@ -136,7 +142,11 @@ export function readContentSpans(text: string): ContentSpan[] {
 					const match = /^([ \t]{0,3})(\$+)[ \t]*\r?$/.exec(line);
 					if (match && match[2]!.length >= size) { at = start + match[1]!.length; close = match[2]!; after = at + close.length; break; }
 					const tail = bare ? /^(.*[^$\s][ \t]*)(\$+)[ \t]*\r?$/.exec(line) : null;
-					if (tail && tail[2]!.length === size && !escaped(text, start + tail[1]!.length)) { at = start + tail[1]!.length; close = tail[2]!; after = at + size; break; }
+					if (tail && tail[2]!.length === size && !escaped(text, start + tail[1]!.length)) {
+						// After the guard, the opener reads as it did before this rule.
+						if (!/\S/.test(text.slice(eol, start)) && decodedNewlineCommand(line)) bare = false;
+						else { at = start + tail[1]!.length; close = tail[2]!; after = at + size; break; }
+					}
 					start = next;
 				}
 			} else {
