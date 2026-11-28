@@ -50,7 +50,8 @@ describe("LiveToolCard (the working-state grammar)", () => {
 		assert.match(html, /data-testid="live-tool-card"/);
 		assert.match(html, /data-tool="problem"/);
 		assert.match(html, /data-testid="braille-spinner"/);
-		assert.match(html, /处理中…/);
+		// Flipped from the generic 处理中… by owner decision (docs/ml-math-plan.md §7).
+		assert.match(html, /正在出题…/);
 		for (const hidden of ["SECRET-MODEL-SOLUTION", "modelSolution", "STATEMENT-TEXT", "输入（流式）", "<details"]) {
 			assert.ok(!html.includes(hidden), hidden);
 		}

@@ -101,6 +101,7 @@ export type LhMessage = (UserMessage | AssistantMessage | ToolResultMessage | Lh
     cliContextWindow?: number;
     lhQuestions?: PluginQuestionOccurrenceMap;
     lhQuestionOccurrence?: PluginQuestionOccurrence;
+    lhProblemPoses?: number[];
 };
 ```
 
@@ -112,6 +113,7 @@ export type LhMessage = (UserMessage | AssistantMessage | ToolResultMessage | Lh
 - [cliContextWindow](#lhmessage-clicontextwindow)
 - [lhQuestions](#lhmessage-lhquestions)
 - [lhQuestionOccurrence](#lhmessage-lhquestionoccurrence)
+- [lhProblemPoses](#lhmessage-lhproblemposes)
 
 ### LhMessage id
 
@@ -142,4 +144,13 @@ Exact binding for genuine plugin-question results (details stays public envelope
 
 ```ts
 lhQuestionOccurrence?: PluginQuestionOccurrence;
+```
+
+### LhMessage lhProblemPoses
+
+Content indexes of plugin practice-pose calls, marked by the host at pose
+time. Visibility only (views never render their arguments), never model input.
+
+```ts
+lhProblemPoses?: number[];
 ```

@@ -2,6 +2,7 @@ import type { Agent, AgentEvent, AgentMessage } from "@earendil-works/pi-agent-c
 import { ToolCallIdUniquifier } from "./call-ids.ts";
 import type { ChatGPTRequestCycle } from "../../agent/chatgpt-request-cycle.ts";
 import { pluginQuestionLedgerFor } from "../../agent/plugin-question-tools.ts";
+import { pluginProblemPoseMarksFor } from "../../agent/plugin-problem-tools.ts";
 import { tr } from "../../core/i18n.ts";
 
 /**
@@ -35,6 +36,9 @@ import { tr } from "../../core/i18n.ts";
  *   Plugin questions instead suppress only private-ledger-attested pose ACKs
  *   from every carrier, after ID correlation; admitted assistant copies carry
  *   visibility-only attempts until canonical settlement creates authority.
+ *   Plugin practice poses: every assistant copy and the settled record name
+ *   their pose calls in `lhProblemPoses` (visibility only; owner decision,
+ *   docs/ml-math-plan.md §7).
  * - Tool-call validation gating survives by construction: `tool_execution_end`
  *   only fires after the call cleared the boundary (an invalid call arrives
  *   as isError — never a clean end), so the dock's mount rule keys on it.
@@ -132,6 +136,7 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 	const { agent, onError, onFinish, onSettleError, onSettleFailure, usedToolCallIds, updateFlushMs = 100, requestCycle } = spec;
 	const uniquifier = usedToolCallIds ? new ToolCallIdUniquifier(usedToolCallIds) : undefined;
 	const questions = pluginQuestionLedgerFor(agent);
+	const poses = pluginProblemPoseMarksFor(agent);
 
 	let settled = false;
 	let sawAbort = false;
@@ -235,7 +240,8 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 	const settleWith = () => {
 		try {
 			const settled_ = [...agent.state.messages].filter((m) => (m as { role?: string }).role !== "system");
-			const mapped = (uniquifier?.remapSettled(settled_) as AgentMessage[]) ?? settled_;
+			const remapped = (uniquifier?.remapSettled(settled_) as AgentMessage[]) ?? settled_;
+			const mapped = poses?.settled(settled_, remapped) ?? remapped;
 			onFinish(questions?.settled(settled_, mapped) ?? mapped, sawAbort);
 		} catch (err) {
 			console.error("[turn] settlement failed:", err);
@@ -252,7 +258,8 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 		if (settled) return;
 		// THE LACAN FIX: ids uniquify HERE, before any view — the one seam
 		// every consumer downstream shares. No uniquifier → verbatim.
-		const mapped = uniquifier ? uniquifier.event(event) : event;
+		const remapped = uniquifier ? uniquifier.event(event) : event;
+		const mapped = poses ? poses.wire(event, remapped) : remapped;
 		const uniqued = questions ? questions.wire(event, mapped) : mapped;
 		// WIRE DIET: slim the one event pi double-stuffs — our views read
 		// `message`, never `assistantMessageEvent` (same full partial twice).

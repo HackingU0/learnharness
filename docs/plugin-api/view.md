@@ -79,6 +79,7 @@ export interface LhViewPart extends Record<string, unknown> {
         status: "absent";
     }>;
     pluginProblem?: PluginProblemSnapshot;
+    pluginProblemPose?: boolean;
     input?: unknown;
     output?: unknown;
     rawInput?: unknown;
@@ -101,6 +102,7 @@ export interface LhViewPart extends Record<string, unknown> {
 - [sourceContentIndex](#lhviewpart-sourcecontentindex)
 - [pluginQuestion](#lhviewpart-pluginquestion)
 - [pluginProblem](#lhviewpart-pluginproblem)
+- [pluginProblemPose](#lhviewpart-pluginproblempose)
 - [input](#lhviewpart-input)
 - [output](#lhviewpart-output)
 - [rawInput](#lhviewpart-rawinput)
@@ -166,6 +168,14 @@ pluginQuestion?: Exclude<PluginQuestionAnnotationRead, {
 
 ```ts
 pluginProblem?: PluginProblemSnapshot;
+```
+
+### LhViewPart pluginProblemPose
+
+Host-marked plugin practice pose (`lhProblemPoses`): its arguments never render.
+
+```ts
+pluginProblemPose?: boolean;
 ```
 
 ### LhViewPart input

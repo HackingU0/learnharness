@@ -8,7 +8,8 @@ import type { ArtifactPartProps } from "@/src/core";
 import { tr } from "@/src/core";
 
 /** Tools whose input never reaches the DOM, not even while it streams:
- * the practice pose carries its hidden modelSolution. */
+ * the practice pose carries its hidden modelSolution. Plugin poses have
+ * plugin-defined names, so they join by the host's part mark instead. */
 const PRIVATE_INPUT_TOOLS = new Set(["problem"]);
 
 /**
@@ -31,18 +32,22 @@ interface StreamingToolPart {
 	state: string;
 	toolCallId: string;
 	input?: unknown;
+	/** A host-marked plugin practice pose (core/view.ts). */
+	pluginProblemPose?: boolean;
 }
 
 export function LiveToolCard({ part }: ArtifactPartProps) {
 	const p = part as StreamingToolPart;
 	const tool = p.type.replace(/^tool-/, "");
+	// A marked plugin pose is a practice pose: the native pose's label.
+	const activity = toolActivityLabel(p.pluginProblemPose ? "problem" : tool);
 	const status = <>
-		<BrailleSpinner label={tr(`${toolActivityLabel(tool)} — 进行中`, `${toolActivityLabel(tool)} — live`)} />
+		<BrailleSpinner label={tr(`${activity} — 进行中`, `${activity} — live`)} />
 		<Shimmer duration={1} className="text-xs">
-			{toolActivityLabel(tool)}
+			{activity}
 		</Shimmer>
 	</>;
-	if (PRIVATE_INPUT_TOOLS.has(tool)) {
+	if (p.pluginProblemPose || PRIVATE_INPUT_TOOLS.has(tool)) {
 		return (
 			<div data-testid="live-tool-card" data-tool={tool} className="my-1 flex w-full max-w-2xl select-none items-center gap-2 text-xs text-muted-foreground">
 				{status}
