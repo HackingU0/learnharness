@@ -362,6 +362,7 @@ C \arrow[r,"k"'] & D
   for (const [id, source] of [
     ['bold-math', String.raw`\begin{document}\begin{tikzpicture}\node {$\boldsymbol{\theta}_{\boldsymbol{t}_{k}}$};\node[font=\boldmath] at (0,-1) {$x_{y_{z}}$};\end{tikzpicture}\end{document}`],
     ['bm-package', String.raw`\usepackage{bm}\begin{document}\begin{tikzpicture}\node {$\bm{x}^\top\bm{W}\bm{\theta}_{\bm{t}_{\bm{k}}}$};\end{tikzpicture}\end{document}`],
+    ['bold-math-unscanned-preamble', String.raw`\usepackage{amsmath}\def\vtheta{\boldsymbol{\theta}}\begin{document}\begin{tikzpicture}\node {$\vtheta_{\vtheta_{\vtheta}}$};\end{tikzpicture}\end{document}`],
     ['fillbetween-library', plot('fillbetween', String.raw`\begin{axis}\addplot[name path=f,domain=0:2]{x^2};\addplot[name path=g,domain=0:2]{x};\addplot[blue!20] fill between[of=f and g];\end{axis}`)],
     ['groupplots-library', plot('groupplots', String.raw`\begin{groupplot}[group style={group size=2 by 1}]\nextgroupplot\addplot{x};\nextgroupplot\addplot{x^2};\end{groupplot}`)],
     ['polar-library', plot('polar', String.raw`\begin{polaraxis}\addplot[domain=0:360,samples=73]{1+cos(x)};\end{polaraxis}`)],
@@ -370,7 +371,7 @@ C \arrow[r,"k"'] & D
     const result = await render(id, 'tikz', source);
     assert.ok(result.svg && result.width > 0 && result.height > 0, `${id}: ${JSON.stringify(result)}`);
     const fonts = await page.evaluate(id => [...new Set([...document.getElementById(id).querySelectorAll('svg text[font-family]')].map(node => node.getAttribute('font-family')))], id);
-    if (['bold-math', 'bm-package'].includes(id)) assert.ok(fonts.includes('rich-code-blocks-font-cmmib6'), `${id}: 5pt bold scripts use the scaled 6pt font: ${fonts}`);
+    if (['bold-math', 'bm-package', 'bold-math-unscanned-preamble'].includes(id)) assert.ok(fonts.includes('rich-code-blocks-font-cmmib6'), `${id}: 5pt bold scripts use the scaled 6pt font: ${fonts}`);
     additionsProof.push({ id, ms: Math.round(result.ms), paths: result.paths, fonts });
   }
   await page.screenshot({ path: path.join(evidence, 'tikz-bundled-additions.png'), fullPage: true });

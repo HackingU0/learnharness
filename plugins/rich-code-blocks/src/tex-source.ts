@@ -70,7 +70,9 @@ export function prepareTexSource(source: string): string {
   for (const { start, end } of removals.reverse()) {
     prepared = prepared.slice(0, start) + source.slice(start, end).replace(/[^\r\n]/g, " ") + prepared.slice(end);
   }
-  return prepared;
+  // Bold math must not stall when the scan stops early (e.g. at \def): the font
+  // declarations are valid anywhere, so they go first. Still no newline.
+  return documentStart === undefined ? BOLD_MATH_FONTS + prepared : prepared;
 }
 
 function commentEnd(source: string, at: number): number {

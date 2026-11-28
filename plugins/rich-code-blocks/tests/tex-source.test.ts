@@ -40,16 +40,19 @@ test("comments, escaped commands, grouped macro bodies and the actual document b
   const document = String.raw`\begin{document}\verb|\documentclass{article}|\end{document}`;
   assert.equal(prepareTexSource(preamble + document), preamble + injected + document);
   const commented = "% no document\n% \\begin{document}\n";
-  assert.equal(prepareTexSource(commented), commented);
+  assert.equal(prepareTexSource(commented), BOLD_MATH_FONTS + commented);
   const escapedPercent = String.raw`\%` + body;
   assert.equal(prepareTexSource(escapedPercent), String.raw`\%` + injected + body);
 });
 
-test("malformed declarations and token-changing primitives are left for honest TeX diagnostics", () => {
+test("malformed declarations and token-changing primitives are left for honest TeX diagnostics; only the bold-math fonts go first", () => {
   for (const source of [String.raw`\documentclass[12pt{article}` + body, String.raw`\documentclass{article` + body,
     String.raw`\catcode` + body, String.raw`\def\wrapper{\documentclass{article}}` + body,
     String.raw`\let\wrapper\documentclass{article}` + body, String.raw`\string\documentclass{article}` + body,
     String.raw`\begin{verbatim}\documentclass{article}` + body, "{" + body]) {
-    assert.equal(prepareTexSource(source), source);
+    assert.equal(prepareTexSource(source), BOLD_MATH_FONTS + source);
   }
+  // A class removed before the scan stops keeps its blanked width after the prefix.
+  const stopped = String.raw`\def\layersep{2cm}` + body;
+  assert.equal(prepareTexSource(String.raw`\documentclass{article}` + stopped), BOLD_MATH_FONTS + " ".repeat(23) + stopped);
 });
