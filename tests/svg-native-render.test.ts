@@ -127,8 +127,9 @@ describe("native renderSvg (resvg only)", () => {
 
 	it("a sandbox matplotlib figure (prolog, DOCTYPE, pt units) renders with the existing repairs only", async (t) => {
 		forbidBrowser(t);
-		// Made by the Pyodide executor (the code is in tests/demos.test.tsx).
-		const svg = fs.readFileSync(path.join(import.meta.dirname, "fixtures", "pyodide-matplotlib.svg"), "utf8");
+		// Made by the Pyodide executor (the code is in tests/demos.test.tsx). The
+		// executor writes LF; CI's Windows checkout may turn it into CRLF.
+		const svg = fs.readFileSync(path.join(import.meta.dirname, "fixtures", "pyodide-matplotlib.svg"), "utf8").replace(/\r\n/g, "\n");
 		assert.ok(svg.startsWith('<?xml version="1.0" encoding="utf-8" standalone="no"?>\n<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"\n'));
 		assert.match(svg, /<svg [^>]*width="288pt" height="216pt" viewBox="0 0 288 216"/);
 		assert.doesNotMatch(svg, /<text[\s>]/, "labels are glyph paths: no font is needed");

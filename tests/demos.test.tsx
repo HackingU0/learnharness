@@ -60,6 +60,7 @@ import { JobCard, PdfJobCard } from "../components/artifacts/job-card.tsx";
 import { ToolCallCard } from "../components/artifacts/tool-call-card.tsx";
 import { JobsContext } from "../components/jobs-context.ts";
 import { demoInputSchema, jobTools, pdfInputSchema, visualInputSchema } from "../src/agent/tools/jobs.ts";
+import { GREP_MAX_LINE_LENGTH } from "../src/agent/tools/fs-shared.ts";
 import { runDemoBuilder } from "../src/agent/subagents/demo-builder.ts";
 import { headlessOverride, realHeadless, type DemoRunResult, type HeadlessApi, type PythonRequest } from "../src/agent/subagents/headless.ts";
 import { failure, PYTHON_PRELUDE, type PythonRunResult } from "../src/agent/python/harness.ts";
@@ -1056,6 +1057,25 @@ describe("visual maker (fake model + fake headless)", () => {
 		assert.equal(result.svg, "");
 		assert.match(result.notes ?? "", /^FAILED: the maker crashed — job aborted/);
 		assert.equal(calls, 1);
+	});
+
+	it("run_python: a missed edit_svg on a computed figure cuts the image's one-line base64", async () => {
+		// matplotlib writes an imshow raster as base64 on one line (500 KB measured);
+		// the model never saw it, so a blind edit_svg miss must not send it back.
+		const base64 = "iVBORw0KGgo10M20L30".repeat(20_000);
+		const svg = `<?xml version="1.0" encoding="utf-8" standalone="no"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="100pt" height="100pt" viewBox="0 0 100 100">\n <image xlink:href="data:image/png;base64,\n${base64}" x="0" y="0" width="100" height="100"/>\n</svg>\n`;
+		const headless = fakeHeadless({ python: [{ ok: true, stdout: "", stderr: "", figures: [svg], report: "" }] });
+		const { engine, contexts } = recording(scriptedModel([
+			{ toolCalls: [{ toolCallId: "p1", toolName: "run_python", input: { code: PLOT } }] },
+			{ toolCalls: [{ toolCallId: "e1", toolName: "edit_svg", input: { old_text: "M 10 20 L 30 40", new_text: "M 10 20 L 35 45" } }] },
+			{ text: "Cannot fix it." },
+		]));
+		await runVisualMaker({ brief: "b" }, { engine, headless });
+		assert.equal(
+			resultText(toolResultOf(contexts[2]!, "e1")),
+			"ERROR: old_text not found. Closest line for reference:\n" +
+				`3 |  <image xlink:href="data:image/png;base64,\n4 | ${base64.slice(0, GREP_MAX_LINE_LENGTH)}… [truncated]\n5 | </svg>`,
+		);
 	});
 });
 

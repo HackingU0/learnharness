@@ -16,6 +16,7 @@ import { withOutputLanguage } from "../output-language.ts";
 import { tr } from "../../core/i18n.ts";
 import { getHeadless, type HeadlessApi } from "./headless.ts";
 import { failure, type PythonRunResult } from "../python/harness.ts";
+import { truncateGrepLine } from "../tools/fs-shared.ts";
 
 /**
  * The visual-maker sub-agent (vision §2.5): authors ONE precise SVG from a
@@ -644,7 +645,8 @@ async function streamOnce(
 
 /** A 3-line numbered context window around the closest fuzzy match for a
  *  failed edit — enough for the model to see what went wrong and retry
- *  (the pi svg_tools snippetAround semantics). */
+ *  (the pi svg_tools snippetAround semantics). Long lines are cut as grep
+ *  cuts them: a computed figure keeps an embedded image's base64 on one line. */
 function snippetAround(svg: string, target: string): string {
 	const words = target.trim().split(/\s+/).filter(Boolean);
 	if (words.length === 0) return "(empty old_text)";
@@ -663,7 +665,7 @@ function snippetAround(svg: string, target: string): string {
 	const to = Math.min(lines.length, bestAt + 2);
 	return lines
 		.slice(from, to)
-		.map((line, idx) => `${from + idx + 1} | ${line}`)
+		.map((line, idx) => `${from + idx + 1} | ${truncateGrepLine(line).text}`)
 		.join("\n");
 }
 
