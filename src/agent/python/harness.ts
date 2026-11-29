@@ -19,6 +19,9 @@ export interface PythonRunResult {
 	/** png mode: base64 PNGs, one per open figure (at most MAX_FIGURES);
 	 *  svg mode: the single figure as SVG text. */
 	figures: string[];
+	/** How many figures the code left open, drawn or not; absent when the
+	 *  sandbox gave no answer. */
+	openFigures?: number;
 	/** Text report of the open figures, then any warnings. */
 	report: string;
 	error?: string;
@@ -331,6 +334,7 @@ export function readPageAnswer(raw: unknown, mode: PythonMode): PythonRunResult 
 		stdout: clip(raw.stdout, STREAM_LIMIT),
 		stderr: clip(raw.stderr, STREAM_LIMIT),
 		figures: error === undefined ? figures : [],
+		openFigures: run.figures.length,
 		report: formatReport(run.figures, run.notes, mode),
 		...(error === undefined ? {} : { error: clip(error, STREAM_LIMIT) }),
 	};
