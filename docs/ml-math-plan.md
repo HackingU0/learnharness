@@ -228,3 +228,11 @@
 - **控件范围（阶段 1 收尾的修正）**：只在答题选项里隐藏控件，因为只有那里会把按钮嵌进按钮；其他标签位置保留控件，只是不做 `$$` 提升。
 - **阶段 3 措辞**：`python` 工具说明、`visual` 工具说明、`visual` 子代理指令、`teacher/45-python.md`、`teacher/50-demos.md`、`practice/00-base.md` 的原文都已逐条批准。
 - **不改动**：coding-questions 的测试进程在 macOS 上仍能用 ps 看到服务器启动时的环境变量。同一用户的任何程序本来都能做到，不属于 SECURITY.md 定义的安全范围。
+- **阶段 3 收尾**：
+  - helper WebRTC 策略设为 `disable_non_proxied_udp`（Electron 44 的 CSP 拦不住 WebRTC），`docs/development.md` 记录 TURN over TCP 残留风险及 v2 独立窗口/会话方案；
+  - `vendor/licenses/` 补齐 CPython 3.14.2 的 `LICENSE` 与 `Doc/license.rst`（合并第三方软件声明），登记到 `vendor/THIRD-PARTY.md`，`scripts/build-server.mjs` 要求 `vendor/licenses/` 下全部许可文件都进入独立包；
+  - `svgViewport` 和 `svgNaturalWidth` 按 `1pt = 4/3 px` 解析 `pt` 尺寸；`renderSvg` 将渲染长边上限压在 `4096 px`（等比缩放、仅作用于渲染，不改保存的 SVG，`viewBox` 决定高度时同样受限）；
+  - `visual` 制图子代理：提供 `run_python` 时采用获批的 `Workflow` 与强制看图提示措辞，`teacher/50-demos.md` 改为“手写或用 Python 计算”；运行时文件缺失时不向 `visual` 声明或提及 `run_python`；运行中途沙箱/助手失败时只返回固定一句提示，细节仅记服务端日志；
+  - `python` 工具卡片（`python-card.tsx`）：运行未成功（Python 报错、超时、中止、中断或载荷异常）时前端不渲染任何内容，模型仍可读到错误；成功核对或 `show: true` 但无图显示时保留“已用 Python 核对”；
+  - `python` 工具结果末尾附带 `show: true` 确认行（`Shown to the learner: N figure(s).` / `No figure was open; nothing was shown.`（脚本报错但未开图时同样附带）/ `Not shown: practice never shows figures.`），通过 `openFigures` 区分确实未开图与已开图但被丢弃或沙箱无响应；
+  - 设置里关闭 `python` 工具时，提示词组合同时省略 `teacher/45-python.md` 和从 `practice/00-base.md` 拆出的 `practice/05-python.md`（设置界面仍列出并可编辑）。

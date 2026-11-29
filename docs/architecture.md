@@ -72,8 +72,8 @@ Pi 在构建时注入系统提示词/工具；这条合成的系统消息不会�
 | 智能体 | 交互 | 其他工具 |
 | --- | --- | --- |
 | 摸底（Prober） | `probe` 或 `recall`、`ask_user_question`、`probe_done` | 只读文件、调研/PDF 派发；受开关控制的图谱读取工具 |
-| 老师（Teacher） | `quiz` 或 `explain`、`ask_user_question`、`plan_init` | 只读文件、调研/PDF/互动演示/图示派发；`show_image` |
-| 练习智能体（Practitioner） | `problem`、`conclude` | 只读文件、调研/PDF 派发；受开关控制的图谱读取工具 |
+| 老师（Teacher） | `quiz` 或 `explain`、`ask_user_question`、`plan_init` | 只读文件、调研/PDF/互动演示/图示派发；`show_image`、`python`（受开关控制，默认开启） |
+| 练习智能体（Practitioner） | `problem`、`conclude` | 只读文件、调研/PDF 派发；`python`（受开关控制，仅私下核对、不展示图）；受开关控制的图谱读取工具 |
 
 交互机制的选择、设置开关和就绪状态会影响工具是否可用。练习的辅助工具独立于教学开关单独组合。Claude 系列的智能体可以获得 `send_to_user`。参数修复先于语义校验；无效调用会返回模型可以据此纠正的错误。
 
@@ -87,7 +87,7 @@ Pi 在构建时注入系统提示词/工具；这条合成的系统消息不会�
 
 ## 后台工作
 
-调研、PDF、互动演示和图示工具会持久化后台任务、确认派发，并通过 [`subagents/runner.ts`](../src/agent/subagents/runner.ts) 启动独立的工作器。互动演示使用浏览器助手进行检查；图示使用渲染并检查的循环。PDF/SVG 渲染是原生的；互动演示的执行使用 Electron 的浏览器服务，并以系统 Chrome 作为回退。普通插图的 SVG 会接受与其显示时相同的两项仅用于渲染的修复（缺失的根命名空间和 HTML `&nbsp;`），然后只用 resvg 栅格化。标注输入仍然严格。已保存的 SVG/下载内容不会被改写。原生 SVG 解析/渲染失败交由图示制作器现有的修订/失败处理，绝不回退到浏览器；被 resvg 静默忽略的不支持内容，也不会由另一个引擎来补救。
+调研、PDF、互动演示和图示工具会持久化后台任务、确认派发，并通过 [`subagents/runner.ts`](../src/agent/subagents/runner.ts) 启动独立的工作器。互动演示使用浏览器助手进行检查；图示使用渲染并检查的循环（非标注的普通 `visual` 任务在运行时文件存在时还提供 `run_python`，在 Python 沙箱中以 SVG 模式计算生成图形）。PDF/SVG 渲染是原生的；互动演示的执行使用 Electron 的浏览器服务，并以系统 Chrome 作为回退。普通插图的 SVG 会接受与其显示时相同的两项仅用于渲染的修复（缺失的根命名空间和 HTML `&nbsp;`），然后只用 resvg 栅格化；`renderSvg` 按 `1pt = 4/3 px` 解析 `pt` 尺寸，并将渲染长边上限压在 `4096 px`（等比缩放，包括由 `viewBox` 决定高度的情况），而不改写已保存的 SVG。标注输入仍然严格。已保存的 SVG/下载内容不会被改写。原生 SVG 解析/渲染失败交由图示制作器现有的修订/失败处理，绝不回退到浏览器；被 resvg 静默忽略的不支持内容，也不会由另一个引擎来补救。
 
 工作器完成与会话投递是分开的。工作器会先保存其结果和待投递元数据，再排队一个标记。[`server/jobs.ts`](../src/server/jobs.ts) 的投递方式是：在原生边界处以插话方式送入正在运行的智能体，或唤醒一个空闲且符合条件的会话。待回答的问题、暂停、授权或准入竞争都可能暂缓投递。只有正在计算的工作器可以被中止。
 
@@ -108,6 +108,14 @@ Pi 在构建时注入系统提示词/工具；这条合成的系统消息不会�
 带 `pdf: { path, page }` 的 `visual` 会标注学习者 PDF 中某一页上的插图。派发时会检查文件访问权限、这个图示工具对本地 PDF 的 64 MiB 上限，以及 pdfjs 能否打开该文件且该页存在。在后台任务开始时，[`pdf-figure.ts`](../src/agent/tools/pdf-figure.ts) 会再次检查，并为该任务打开一份有大小限制的 PDF 副本。它以原生方式渲染该页（pdfjs + Skia，长边约 1600px）。制作器找到插图后，以页面图像像素为单位传入一个框来调用 `crop_page`。裁剪区域会从同一份已打开的 PDF 重新渲染（最高 300 dpi），而不是从页面位图或重新读取的文件得来。任务在投递结果之前释放 PDF。重新裁剪会替换图片并丢弃 SVG。两次渲染都经过同样的快照处理；只有最终被标注的图片会被存储，结果中会记录其页码和裁剪区域。
 
 [`learner-image.ts`](../src/agent/tools/learner-image.ts) 以 SHA-256 标识把处理后的字节存储在 `ChatRecord.imageSnapshots` 中，按会话去重。卡片和标注 SVG 引用这些快照，因此移动原文件不会破坏已保存的结果。会话范围的图像读取会解析这些引用；SVG 下载会内嵌其图像。标注器编辑的是一个占位 href，而不是 base64，并使用静态原生渲染。普通的图示 SVG 保持其现有行为。离线回归测试检验的是快照存储、显示和负载投递，而不是由模型驱动的标注质量。
+
+### Python 沙箱
+
+[`headless.ts`](../src/agent/subagents/headless.ts) 在 Electron 浏览器助手（[`electron/main.cjs`](../electron/main.cjs) 的 `--browser-service`）的页面主线程中运行隔离的 Pyodide 314.0.8 沙箱（携带 `numpy`、`matplotlib`、`sympy` 和内置的 Noto Sans SC GB2312 字体子集，见 [`assets.ts`](../src/agent/python/assets.ts)、[`harness.ts`](../src/agent/python/harness.ts) 与 [`vendor/THIRD-PARTY.md`](../vendor/THIRD-PARTY.md)）。运行时包由 `scripts/setup-pyodide.mjs` 下载至不纳入 Git 的 `vendor/pyodide/` 并按 sha256 校验；每次调用新建空白文档，与互动演示检查在同一助手队列中串行执行。若缺少 Electron 助手或运行时文件则拒绝执行，**绝不**回退到带 `--no-sandbox` 的系统 Chrome。
+
+隔离与资源边界：浏览器级 CDP `Fetch.fulfillRequest` 仅从内存应答白名单内的虚拟源资源请求并拦截其余一切请求；页面 meta CSP 将 `connect-src` 限制在该虚拟资源源内；助手自身使用独立配置目录，拒绝弹窗、权限与下载，拦截页面发起的顶层导航，并设置 WebRTC 策略 `disable_non_proxied_udp`（TURN over TCP 的残留说明见[开发](development.md)）。单次调用含排队时间的总期限为 **20 秒**（`protocolTimeout` 为 **60 秒**），会同时监听渲染进程崩溃并自动关闭弹窗；结束时通过 `Runtime.terminateExecution` 终止残留脚本再退出文档，清理超时则杀掉并重启助手。Node 侧对返回结果做 schema 校验以及流文本/图形报告/单图字节上限截断，并预置 Agg 后端、首选字体配方、constrained 布局与路径字形的 SVG 输出。
+
+应用层通过两条途径暴露该沙箱：同步工具 [`python`](../src/agent/tools/python.ts) 只向模型返回 stdout/stderr、错误和纯文本图形报告（从不返回图片内容），学习者界面（[`python-card.tsx`](../components/artifacts/python-card.tsx)）从不显示代码、输出或错误，且未成功的运行不渲染任何内容；在老师模式下传入 `show: true` 会把生成的 PNG 存入 `ChatRecord.imageSnapshots` 并向模型附带确认行，而练习模式始终不展示图形。`python` 可在设置中关闭，关闭后提示词组合同时省略 `teacher/45-python.md` 和 `practice/05-python.md`。普通（非标注）的 [`visual` 制图子代理](../src/agent/subagents/visual-maker.ts) 在运行时文件存在时可调用 `run_python`（SVG 模式）直接生成待检查的当前 SVG；沙箱或助手不可用时仅向模型返回固定提示语，细节只记录服务端日志。
 
 ## 知识图谱与导入
 
@@ -206,4 +214,4 @@ API 环境变量的值优先于已保存的密钥。打包后的订阅刷新凭�
 
 ## 验证入手点
 
-测试使用注入的引擎/端口、假传输和渲染器衔接点。从 `tests/` 下的 `chat-flow`、`session-core`、`turn-recovery`、`job-delivery-recovery`、`extraction`、`notes-import-route`、`practice-flow`、`prompt-overrides`、`golden-fixtures` 和 `plugin-*` 开始。测试夹具检查确立的是它们所检验的契约，而不是真实账号的权益、教学质量或跨进程的持久性。命令和运行时前置条件属于[开发](development.md#checks)。历史上的插件验证记录位于[归档](archive/plugin-implementation-history.md)中，而不属于当前的运行时契约。
+测试使用注入的引擎/端口、假传输和渲染器衔接点。从 `tests/` 下的 `chat-flow`、`session-core`、`turn-recovery`、`job-delivery-recovery`、`extraction`、`notes-import-route`、`practice-flow`、`prompt-overrides`、`python-sandbox`、`python-tool`、`golden-fixtures` 和 `plugin-*` 开始。测试夹具检查确立的是它们所检验的契约，而不是真实账号的权益、教学质量或跨进程的持久性。命令和运行时前置条件属于[开发](development.md#checks)。历史上的插件验证记录位于[归档](archive/plugin-implementation-history.md)中，而不属于当前的运行时契约。
