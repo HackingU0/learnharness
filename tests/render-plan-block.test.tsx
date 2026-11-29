@@ -4,6 +4,8 @@ import { InteractionLayersProvider } from "../components/interaction-layers.tsx"
 const renderToStaticMarkup = (node: ReactNode) => renderMarkup(<InteractionLayersProvider>{node}</InteractionLayersProvider>);
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { PlanBlock, PlanPopup, type PopupMessage } from "../components/plan-block.tsx";
 import { AppearanceProvider } from "../components/settings/appearance.tsx";
 import { DEFAULT_THEME } from "../src/core/themes.ts";
@@ -297,6 +299,14 @@ describe("plan block render", () => {
 		assert.match(html, /data-testid="plan-node-a" data-status="visited"/);
 		assert.match(html, /data-testid="plan-node-b" data-status="upcoming"/);
 		assert.ok(html.includes('aria-label="打开完整学习计划"'), "the trigger names itself (tooltip copy)");
+	});
+
+	it("keeps text-rendering: geometricPrecision matching both localized plan diagram labels and the probe", () => {
+		const css = fs.readFileSync(path.resolve(import.meta.dirname, "..", "app/globals.css"), "utf8");
+		assert.match(
+			css,
+			/:is\([^)]*svg\[aria-label="学习计划图"\][^)]*svg\[aria-label="Plan diagram"\][^)]*svg\[data-plan-probe\]\)\s+text\s*\{[^}]*text-rendering:\s*geometricPrecision;/,
+		);
 	});
 
 });
