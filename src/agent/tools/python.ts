@@ -38,14 +38,15 @@ function resultText(run: PythonRunResult, unshown: string[]): string {
 	return sections.filter(Boolean).join("\n\n") || "(no output)";
 }
 
-/** What became of show: true (owner wording, 2026-11-28). A failed run, or
- *  figures that were open but not shown, get no line: the error and the
- *  "not shown" lines above already say so. */
+/** What became of show: true (owner wording, 2026-11-28), after a Python
+ *  error too. No line when figures were open but none was shown (the error
+ *  or the "not shown" lines above say why), or when the sandbox gave no
+ *  answer (no openFigures: whether a figure was open is unknown). */
 function showNote(show: boolean, teacher: boolean, run: PythonRunResult, shown: number): string | undefined {
 	if (!show) return undefined;
 	if (!teacher) return "Not shown: practice never shows figures.";
 	if (shown > 0) return `Shown to the learner: ${shown} figure(s).`;
-	if (run.ok && run.openFigures === 0) return "No figure was open; nothing was shown.";
+	if (run.openFigures === 0) return "No figure was open; nothing was shown.";
 	return undefined;
 }
 

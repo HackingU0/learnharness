@@ -200,12 +200,16 @@ describe("python: the tool the model sees", () => {
 		assert.equal(await run(teacher, { ok: true, stdout: "", stderr: "", figures: [], openFigures: 0, report: "" }, true), "(no output)\n\nNo figure was open; nothing was shown.");
 		assert.equal(await run(practice, okRun([png(64, 48)]), true), `${plain}\n\nNot shown: practice never shows figures.`);
 		assert.equal(await run(practice, failure(TRACEBACK), true), `Error:\n${TRACEBACK}\n\nNot shown: practice never shows figures.`);
-		// No line: show off, a failed run, or figures that were open but not shown.
+		// Owner decision 2026-11-28: "no figure was open" holds after a Python
+		// error too (the code raised before plotting).
+		assert.equal(await run(teacher, { ...failure(TRACEBACK), openFigures: 0 }, true), `Error:\n${TRACEBACK}\n\nNo figure was open; nothing was shown.`);
+		// No line: show off, figures open but none shown, or no answer from the sandbox.
 		for (const tool of [teacher, practice]) {
 			assert.equal(await run(tool, okRun([png(64, 48)])), plain);
 			assert.equal(await run(tool, okRun([png(64, 48)]), false), plain);
 		}
-		assert.equal(await run(teacher, { ...failure(TRACEBACK), openFigures: 0 }, true), `Error:\n${TRACEBACK}`);
+		assert.equal(await run(teacher, { ...failure(TRACEBACK), openFigures: 1, report: REPORT }, true), `Error:\n${TRACEBACK}\n\n${REPORT}`);
+		assert.equal(await run(teacher, failure("Time limit reached; Python was stopped.", { timedOut: true }), true), "Error:\nTime limit reached; Python was stopped.");
 		const tooLarge = "Figure 1 (6.4 × 4.8 in):\n  Axes 1: x [0, 1]; y [0, 1]; 0 lines, 1 collections, 0 images, 0 patches\n  Not shown: the PNG is 1.6 MB; the limit is 1.0 MB.";
 		assert.equal(await run(teacher, { ...okRun(), openFigures: 1, report: tooLarge }, true), `stdout:\n${STDOUT}\n\n${tooLarge}`);
 		assert.doesNotMatch(await run(teacher, okRun([Buffer.from("not a png").toString("base64")]), true), /Shown to the learner|No figure was open/);
