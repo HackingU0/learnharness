@@ -202,3 +202,14 @@ it("ZIP writer refuses traversal, ambiguous paths and duplicate entries", () => 
 	assert.throws(() => createAuthoringZip([{ name: "learnharness-plugins/a", data: Buffer.from("a") }, { name: "learnharness-plugins/a", data: Buffer.from("b") }]), /Invalid/);
 	assert.equal(unzip(createAuthoringZip([{ name: "learnharness-plugins/é.md", data: Buffer.from("hello") }])).get("learnharness-plugins/é.md")!.toString(), "hello");
 });
+
+it("accepts SemVer prerelease app versions and stamps strict x.y.z minAppVersion onto example manifests", () => fixture(root => {
+	fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ version: "0.7.0-fork.1" }));
+	const built = buildPluginAuthoring({ root });
+	assert.equal(built.metadata.appVersion, "0.7.0-fork.1");
+	const entries = unzip(fs.readFileSync(built.archive));
+	for (const id of AUTHORING_EXAMPLES) {
+		const exported = JSON.parse(entries.get(`learnharness-plugins/examples/plugins/${id}/dist/manifest.json`)!.toString());
+		assert.equal(exported.minAppVersion, "0.7.0");
+	}
+}));

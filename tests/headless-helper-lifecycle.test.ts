@@ -11,6 +11,17 @@ import puppeteer, { type Browser } from "puppeteer-core";
 import { FONT_FILES } from "../src/agent/python/assets.ts";
 import { realHeadless } from "../src/agent/subagents/headless.ts";
 
+// Electron 44's `require("electron")` lazily spawns `install.js` to download
+// the ~100 MB Electron binary when none is present (e.g., fresh Ubuntu CI
+// quality runners). This file mocks `child_process.spawn` and never runs a
+// real Electron binary; overriding the dist path skips any network download.
+const previousElectronOverride = process.env.ELECTRON_OVERRIDE_DIST_PATH;
+process.env.ELECTRON_OVERRIDE_DIST_PATH = "/mock-electron";
+after(() => {
+	if (previousElectronOverride === undefined) delete process.env.ELECTRON_OVERRIDE_DIST_PATH;
+	else process.env.ELECTRON_OVERRIDE_DIST_PATH = previousElectronOverride;
+});
+
 function deferred() {
 	let resolve!: () => void;
 	const promise = new Promise<void>(done => { resolve = done; });
