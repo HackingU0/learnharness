@@ -15,6 +15,11 @@ describe("plugin package contract", () => {
 		assert.throws(() => parsePluginManifest({ ...manifest, minAppVersion: "0.4.0" }, "example-plugin", "0.3.99"), /需要 LearnHarness/);
 		assert.doesNotThrow(() => parsePluginManifest(manifest, "example-plugin", "0.4.0"));
 		assert.doesNotThrow(() => parsePluginManifest(manifest, "example-plugin", "1.0.0"));
+		assert.doesNotThrow(() => parsePluginManifest(manifest, "example-plugin", "0.7.0-fork.1"));
+		assert.doesNotThrow(() => parsePluginManifest(manifest, "example-plugin", "0.3.7-fork.1"));
+		assert.doesNotThrow(() => parsePluginManifest(manifest, "example-plugin", "0.3.7+build.1"));
+		assert.throws(() => parsePluginManifest(manifest, "example-plugin", "0.3.6-fork.1"), /需要 LearnHarness/);
+		assert.throws(() => parsePluginManifest(manifest, "example-plugin", "0.7.0-"));
 	});
 	it("rejects ambiguous identity, invalid types, and versions", () => {
 		for (const bad of [null, [], {}, { ...manifest, id: "different" }, { ...manifest, version: "01.0.0" }, { ...manifest, name: " " }, { ...manifest, description: 4 }, { ...manifest, main: undefined, backend: undefined, styles: undefined }]) {

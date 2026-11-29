@@ -382,12 +382,16 @@ export function parsePluginManifest(value: unknown, folder: string, appVersion: 
 	for (const key of ["name", "version", "minAppVersion"] as const) {
 		if (typeof m[key] !== "string" || !m[key].trim()) throw new Error(tr(`清单缺少必填字段 ${key}`, `Manifest ${key} is required`));
 	}
-	const version = (s: unknown): number[] => {
-		if (typeof s !== "string" || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(s)) throw new Error(tr("版本号必须由三段数字组成（x.y.z）", "Versions must have three numeric components (x.y.z)"));
-		return s.split(".").map(Number);
+	const coreVersion = (s: unknown, allowSuffix = false): number[] => {
+		const pattern = allowSuffix
+			? /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
+			: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+		const match = typeof s === "string" ? pattern.exec(s) : null;
+		if (!match) throw new Error(tr("版本号必须由三段数字组成（x.y.z）", "Versions must have three numeric components (x.y.z)"));
+		return [Number(match[1]), Number(match[2]), Number(match[3])];
 	};
-	version(m.version);
-	const required = version(m.minAppVersion), actual = version(appVersion);
+	coreVersion(m.version);
+	const required = coreVersion(m.minAppVersion), actual = coreVersion(appVersion, true);
 	for (let i = 0; i < 3; i++) {
 		if (actual[i]! > required[i]!) break;
 		if (actual[i]! < required[i]!) throw new Error(tr(`需要 LearnHarness ${m.minAppVersion} 或更高版本`, `Requires LearnHarness ${m.minAppVersion} or newer`));
