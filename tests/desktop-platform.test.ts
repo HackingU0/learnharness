@@ -413,9 +413,32 @@ describe("desktop release workflow", () => {
 	});
 
 	it("creates exactly one unpublished draft when none matches", async () => {
-		assert.deepEqual(await prepareDraft([{ id: 9, tag_name: "v0.2.0", draft: false }]), [{
-			owner: "test-owner", repo: "test-repo", tag_name: "v0.3.0", name: "0.3.0", draft: true,
-		}]);
+		const created = await prepareDraft([{ id: 9, tag_name: "v0.2.0", draft: false }]);
+		assert.equal(created.length, 1);
+		assert.equal(created[0]?.owner, "test-owner");
+		assert.equal(created[0]?.repo, "test-repo");
+		assert.equal(created[0]?.tag_name, "v0.3.0");
+		assert.equal(created[0]?.name, "0.3.0");
+		assert.equal(created[0]?.draft, true);
+		assert.match(String(created[0]?.body ?? ""), /xattr -cr \/Applications\/LearnHarness\.app/);
+	});
+
+	it("packages all platforms with electron-builder.local.yml and verifies macOS ad-hoc signing without Apple secrets", () => {
+		const serialized = JSON.stringify(packaging.steps);
+		for (const secret of ["MAC_CSC_LINK", "APPLE_ID", "APPLE_APP_SPECIFIC_PASSWORD", "APPLE_TEAM_ID"]) {
+			assert.ok(!serialized.includes(secret), `unexpected Apple release secret reference: ${secret}`);
+		}
+		const pkgStep = packaging.steps.find(step => step.run?.includes("electron-builder"));
+		assert.ok(pkgStep);
+		assert.equal(pkgStep.env?.CSC_IDENTITY_AUTO_DISCOVERY, "false");
+		assert.match(pkgStep.run ?? "", /--publish never --config electron-builder\.local\.yml/);
+		const verifySig = packaging.steps.find(step => step.run?.includes("codesign --verify --deep --strict"));
+		assert.ok(verifySig);
+		assert.equal(verifySig.if, "runner.os == 'macOS'");
+		assert.match(verifySig.run ?? "", /app-update\.yml/);
+		const upload = packaging.steps.find(step => step.run?.includes("gh release upload"));
+		assert.ok(upload);
+		assert.equal(upload.if, "github.event_name == 'push'");
 	});
 
 	it("reuses an existing draft without creating another", async () => {

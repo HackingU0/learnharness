@@ -53,29 +53,28 @@ npx electron-builder --linux --x64 --publish never # Linux
 
 [CI](../.github/workflows/ci.yml) 在 Ubuntu 上运行类型检查/测试/lint，并在 macOS、Windows 和 Linux 上运行独立运行/原生检查。其中 `macos-15` 任务不编译发布用图标。
 
-[桌面发布](../.github/workflows/release.yml)有两种模式：
+[桌面发布](../.github/workflows/release.yml)有两种模式（均使用 [`electron-builder.local.yml`](../electron-builder.local.yml) 打包：关闭内置自动更新 `publish: null`、macOS 采用 `identity: "-"` ad-hoc 签名并关闭强化运行时和 Apple 公证，Windows/Linux 保持未签名构建）：
 
-- **手动触发**：未签名的预演安装程序作为工作流产物保留七天。不涉及签名密钥、不创建发布、不公开发布。跳过 macOS 公证；这些不是正式安装程序。
-- **匹配的 `v<package.json version>` 标签**：检查关卡、一个共享的草稿准备任务、三个操作系统的打包/上传任务，然后是只读的草稿验证。已发布或有歧义的现有发布会导致准备阶段失败；同一 ref 的运行会串行执行，而不是取消上传。macOS 必须签名/公证。**工作流从不发布草稿。**
+- **手动触发**：打包 macOS / Windows / Linux 三个平台，作为工作流产物保留七天。不创建或修改 GitHub Release。
+- **匹配的 `v<package.json version>` 标签**：检查关卡、一个共享的草稿准备任务（自动附上 macOS 首次打开所需的 `xattr -cr /Applications/LearnHarness.app` 说明）、三个操作系统的打包与上传任务（`gh release upload`），然后是只读的草稿验证。macOS 任务会额外运行 `codesign --verify --deep --strict` 并检查未打包 `app-update.yml`。已发布或有歧义的现有发布会导致准备阶段失败；同一 ref 的运行会串行执行，而不是取消上传。**工作流从不发布草稿。**
 
 ### 草稿验证
 
-[`scripts/verify-release.ts`](../scripts/verify-release.ts) 在所有打包任务完成后运行。它要求恰好有一个通过 `v<version>` 或纯 `<version>` 匹配到的草稿，匹配到零个/两个或匹配到已发布的版本时都会拒绝。纯版本号匹配会发出警告，因为之后的运行可能会把资源分散到不同标签下。
+[`scripts/verify-release.ts`](../scripts/verify-release.ts) 在所有打包任务完成后运行（本 fork 工作流使用 `verify ... --installers-only`）。它要求恰好有一个通过 `v<version>` 或纯 `<version>` 匹配到的草稿，匹配到零个/两个或匹配到已发布的版本时都会拒绝。纯版本号匹配会发出警告，因为之后的运行可能会把资源分散到不同标签下。
 
-草稿必须包含**恰好 11 个已上传的非空资源**：
+草稿在 `--installers-only` 模式下必须包含**恰好 5 个已上传的非空安装包**（若使用完整上游发布模式检查更新源，则为 11 个资源）：
 
 | 资源 | 用途 |
 | --- | --- |
-| `LearnHarness-<v>-arm64.dmg` + `.blockmap` | macOS 安装程序 |
-| `LearnHarness-<v>-arm64-mac.zip` + `.blockmap` | macOS 更新包 |
-| `LearnHarness-<v>-x64-setup.exe` + `.blockmap` | Windows 安装程序/更新包 |
+| `LearnHarness-<v>-arm64.dmg` | macOS 安装程序（ad-hoc 签名） |
+| `LearnHarness-<v>-arm64-mac.zip` | macOS 应用归档（ad-hoc 签名） |
+| `LearnHarness-<v>-x64-setup.exe` | Windows 安装程序 |
 | `LearnHarness-<v>-x86_64.AppImage` | Linux AppImage |
 | `LearnHarness-<v>-amd64.deb` | Debian 软件包 |
-| `latest-mac.yml`、`latest.yml`、`latest-linux.yml` | 更新源 |
 
-更新源中的版本、所引用资源的精确集合、纯文件名、大小以及旧式的路径/哈希字段必须一致；macOS 的 ZIP 必须排在第一位。缺失/过时的多余资源、路径穿越/URL，或构建工具的命名漂移都会导致校验失败。校验器不会下载每个安装程序并计算哈希；它检查的是草稿元数据和下载的更新源。
+缺失或多余的资源、或构建工具的命名漂移都会导致校验失败。校验器不会下载每个安装程序并计算哈希；它检查的是草稿元数据（完整模式下另检查下载的 `latest*.yml` 更新源）。
 
-验证任务需要 `contents: write` 权限才能列出私有草稿，但只执行 GET 操作。它的 token 只暴露给发布列表/更新源下载，不暴露给依赖安装或离线校验。
+验证任务需要 `contents: write` 权限才能列出私有草稿，但只执行 GET 操作。它的 token 只暴露给发布列表读取步骤，不暴露给依赖安装或离线校验。
 
 ### 签名密钥
 

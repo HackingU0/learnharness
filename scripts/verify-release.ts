@@ -144,6 +144,15 @@ export function expectedAssets(version: string): ExpectedAssets {
 	};
 }
 
+/** Installer-only asset inventory for builds with `publish: null` (5 files). */
+export function expectedInstallers(version: string): ExpectedAssets {
+	const full = expectedAssets(version);
+	return {
+		...full,
+		files: [full.mac.dmg, full.mac.zip, full.win.exe, full.linux.appImage, full.linux.deb],
+	};
+}
+
 // ---------------------------------------------------------------------------
 // Release-list parsing (fail closed on any malformed entry)
 // ---------------------------------------------------------------------------
@@ -461,6 +470,7 @@ function usage(): string {
 		"usage:",
 		"  verify-release.ts select <releases.json> --tag <tag>",
 		"  verify-release.ts verify <releases.json> <metadata-dir> --tag <tag>",
+		"  verify-release.ts verify <releases.json> --installers-only --tag <tag>",
 	].join("\n");
 }
 
@@ -510,26 +520,29 @@ function fail(errors: Issues): number {
 	return 1;
 }
 
-function parseArgs(argv: string[]): { ok: true; command: string; positional: string[]; tag?: string } | { ok: false; errors: Issues } {
+function parseArgs(argv: string[]): { ok: true; command: string; positional: string[]; tag?: string; installersOnly: boolean } | { ok: false; errors: Issues } {
 	const positional: string[] = [];
 	let tag: string | undefined;
+	let installersOnly = false;
 	for (let i = 0; i < argv.length; i++) {
 		const arg = argv[i]!;
 		if (arg === "--tag") {
 			tag = argv[++i];
 			if (tag == null || tag === "") return { ok: false, errors: ["--tag needs a value"] };
+		} else if (arg === "--installers-only") {
+			installersOnly = true;
 		} else {
 			positional.push(arg);
 		}
 	}
 	const [command] = positional;
 	if (command !== "select" && command !== "verify") return { ok: false, errors: [usage()] };
-	return { ok: true, command, positional: positional.slice(1), tag };
+	return { ok: true, command, positional: positional.slice(1), tag, installersOnly };
 }
 
 /** Tag ↔ version agreement + release-list load, shared by both commands. */
 function startGate(argv: string[]):
-	| { ok: true; tag: string; version: string; releases: ReleaseRecord[]; config: unknown; pkg: unknown; positional: string[] }
+	| { ok: true; tag: string; version: string; releases: ReleaseRecord[]; config: unknown; pkg: unknown; positional: string[]; installersOnly: boolean }
 	| { ok: false; errors: Issues } {
 	const parsed = parseArgs(argv);
 	if (!parsed.ok) return parsed;
@@ -554,13 +567,14 @@ function startGate(argv: string[]):
 		config: repo.config,
 		pkg: repo.pkg,
 		positional: parsed.positional,
+		installersOnly: parsed.installersOnly,
 	};
 }
 
 function main(argv: string[]): number {
 	const start = startGate(argv);
 	if (!start.ok) return fail(start.errors);
-	const expected = expectedAssets(start.version);
+	const expected = start.installersOnly ? expectedInstallers(start.version) : expectedAssets(start.version);
 
 	if (argv[0] === "select") {
 		const selection = selectDraft(start.releases, start.tag, start.version);
@@ -578,6 +592,23 @@ function main(argv: string[]): number {
 	}
 
 	// verify
+	if (start.installersOnly) {
+		const errors: Issues = [];
+		const assumptions = verifyConfigAssumptions(start.config, start.pkg);
+		if (!assumptions.ok) errors.push(...assumptions.errors);
+		const selection = selectDraft(start.releases, start.tag, start.version);
+		if (!selection.ok) return fail([...errors, ...selection.errors]);
+		console.log(`draft release #${selection.release.id} — tag "${selection.release.tag_name}"`);
+		for (const warning of selection.warnings) console.log(`WARNING: ${warning}`);
+		const assets = verifyAssets(selection.release, expected);
+		if (!assets.ok) errors.push(...assets.errors);
+		if (errors.length > 0) return fail(errors);
+		const present = expected.files.filter((name) => selection.release.assets.some((asset) => asset.name === name));
+		console.log(`assets: ${present.length}/${expected.files.length} expected installers present, non-zero size, and "uploaded"`);
+		console.log(`OK: draft for ${start.tag} is complete and consistent — ready for the owner to review and publish.`);
+		return 0;
+	}
+
 	const metadataDir = start.positional[1];
 	if (metadataDir == null) return fail([usage()]);
 	const errors: Issues = [];

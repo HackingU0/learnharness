@@ -321,32 +321,33 @@ describe("release gate — workflow wiring", () => {
 		assert.equal(verify.env?.GH_TOKEN, undefined);
 	});
 
-	it("exposes the elevated token only to the two API-reading steps", () => {
-		const readers = ["List every release, drafts included", "Download the three update feeds"];
+	it("exposes the elevated token only to the API-reading step", () => {
+		const readers = ["List every release, drafts included"];
 		for (const step of verify.steps) {
 			if (readers.includes(step.name)) assert.equal(step.env?.GH_TOKEN, "${{ github.token }}");
 			else assert.equal(step.env?.GH_TOKEN, undefined, String(step.name ?? step.uses));
 		}
-		assert.equal(verify.steps.filter((step: any) => step.env?.GH_TOKEN).length, 2);
+		assert.equal(verify.steps.filter((step: any) => step.env?.GH_TOKEN).length, 1);
 	});
 
 	it("uses only implicit GET requests, never release-mutating commands", () => {
 		const calls: string[] = verify.steps.flatMap((step: any) =>
 			(step.run ?? "").split("\n").filter((line: string) => /^\s*gh\s/.test(line)),
 		);
-		assert.equal(calls.length, 2);
+		assert.equal(calls.length, 1);
 		for (const call of calls) {
 			assert.match(call, /^\s*gh api /);
 			assert.doesNotMatch(call, /(?:\s|^)(?:--(?:method|input|field|raw-field)(?:[=\s]|$)|-[XfF])/);
 		}
 	});
 
-	it("checks out the tagged revision and runs select + verify", () => {
+	it("checks out the tagged revision and runs select + verify --installers-only", () => {
 		const checkout = verify.steps.find((step: any) => step.uses?.startsWith("actions/checkout"));
 		assert.deepEqual(checkout.with, { ref: "${{ github.sha }}", "persist-credentials": false });
 		const select = verify.steps.find((step: any) => step.run?.includes("verify-release.ts select"));
 		const final = verify.steps.find((step: any) => step.run?.includes("verify-release.ts verify"));
 		assert.ok(select && final);
+		assert.match(final.run, /--installers-only/);
 		assert.match(final.run, /--tag "\$GITHUB_REF_NAME"/);
 		// The gate's own job: nothing here may create, edit, publish, or delete.
 		for (const step of verify.steps) {
@@ -354,11 +355,9 @@ describe("release gate — workflow wiring", () => {
 		}
 	});
 
-	it("download step fetches exactly the three update feeds from the selected draft", () => {
+	it("does not attempt to download update feeds when publish is disabled", () => {
 		const download = verify.steps.find((step: any) => step.name === "Download the three update feeds");
-		assert.ok(download);
-		for (const feed of ["latest-mac.yml", "latest.yml", "latest-linux.yml"]) assert.ok(download.run.includes(feed));
-		assert.match(download.run, /releases\/assets\/\$id/);
+		assert.equal(download, undefined);
 	});
 });
 
@@ -468,6 +467,41 @@ describe("release gate — CLI (offline, repo config)", () => {
 			assert.ok(result.stderr.includes(`unprefixed tag "${VERSION}"`));
 			const report = JSON.parse(result.stdout) as { warnings: string[] };
 			assert.equal(report.warnings.length, 1);
+		} finally {
+			fs.rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	it("verify --installers-only passes with exact 5 installers and rejects missing/extra assets", () => {
+		const { root } = workspace();
+		try {
+			const installers = new Set([
+				`LearnHarness-${VERSION}-arm64.dmg`,
+				`LearnHarness-${VERSION}-arm64-mac.zip`,
+				`LearnHarness-${VERSION}-x64-setup.exe`,
+				`LearnHarness-${VERSION}-x86_64.AppImage`,
+				`LearnHarness-${VERSION}-amd64.deb`,
+			]);
+			const good = healthyRelease(VERSION);
+			good.assets = good.assets.filter((entry) => installers.has(entry.name));
+			fs.writeFileSync(path.join(root, "releases.json"), JSON.stringify([good]));
+			const passResult = run(["verify", path.join(root, "releases.json"), "--installers-only", "--tag", TAG]);
+			assert.equal(passResult.status, 0, String(passResult.stderr));
+			assert.match(passResult.stdout, /5\/5 expected installers present/);
+
+			const extra = healthyRelease(VERSION);
+			extra.assets = extra.assets.filter((entry) => installers.has(entry.name) || entry.name === "latest-mac.yml");
+			fs.writeFileSync(path.join(root, "releases.json"), JSON.stringify([extra]));
+			const extraResult = run(["verify", path.join(root, "releases.json"), "--installers-only", "--tag", TAG]);
+			assert.equal(extraResult.status, 1);
+			assert.match(extraResult.stderr, /latest-mac\.yml: unexpected asset/);
+
+			const missing = healthyRelease(VERSION);
+			missing.assets = missing.assets.filter((entry) => installers.has(entry.name) && !entry.name.endsWith(".dmg"));
+			fs.writeFileSync(path.join(root, "releases.json"), JSON.stringify([missing]));
+			const missingResult = run(["verify", path.join(root, "releases.json"), "--installers-only", "--tag", TAG]);
+			assert.equal(missingResult.status, 1);
+			assert.match(missingResult.stderr, /arm64\.dmg: missing from the release/);
 		} finally {
 			fs.rmSync(root, { recursive: true, force: true });
 		}
