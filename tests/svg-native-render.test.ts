@@ -135,8 +135,9 @@ describe("native renderSvg (resvg only)", () => {
 		assert.doesNotMatch(svg, /<text[\s>]/, "labels are glyph paths: no font is needed");
 		assert.equal(svgImageSource(svg), svg, "nothing to repair");
 		const png = await realHeadless.renderSvg(svg);
-		// The pt width is read as px: 288 pt renders 288 px wide.
-		assert.deepEqual(pngFacts(png), { w: 288, h: 216, idats: 1 });
+		// Owner decision 2026-11-28: 1pt = 4/3 px, the size the card shows
+		// (it was read as px: 288 pt rendered 288 px wide).
+		assert.deepEqual(pngFacts(png), { w: 384, h: 288, idats: 1 });
 		const image = photon.PhotonImage.new_from_byteslice(png);
 		try {
 			const pixels = image.get_raw_pixels();
@@ -147,9 +148,26 @@ describe("native renderSvg (resvg only)", () => {
 				if (r < 100 && g < 100 && b < 100) ink++;
 				if (r > 170 && g < 60 && b > 30 && b < 110) crimson++;
 			}
-			// Measured: 1068 and 280.
+			// Measured: 2096 and 573.
 			assert.ok(ink > 500, `axes, ticks and labels drawn (${ink} dark pixels)`);
 			assert.ok(crimson > 120, `the path drawn (${crimson} crimson pixels)`);
 		} finally { image.free(); }
+	});
+
+	// Owner decision 2026-11-28: the long side renders at most 4096 px, scaled
+	// proportionally; the SVG itself is never changed.
+	it("caps the render's long side at 4096 px, for computed and hand-written figures alike", async (t) => {
+		forbidBrowser(t);
+		// A circle: no child width/height for svgViewport's first-match regex to read.
+		const figure = (size: string, viewBox: string) => `<svg xmlns="http://www.w3.org/2000/svg" ${size} viewBox="${viewBox}"><circle cx="50" cy="50" r="40" fill="#3355aa"/></svg>`;
+		for (const [svg, expected] of [
+			// matplotlib's figsize=(400, 300): 28800 × 21600 pt, a 38400 × 28800 px canvas (4.4 GB) uncapped.
+			[figure('width="28800pt" height="21600pt"', "0 0 28800 21600"), { w: 4096, h: 3072 }],
+			[figure('width="1000" height="20000"', "0 0 1000 20000"), { w: 204, h: 4080 }],
+			// No declared size: the viewBox decides the height, which is held to the cap too.
+			[figure("", "0 0 300 20000"), { w: 61, h: 4096 }],
+		] as const) {
+			assert.deepEqual(pngFacts(await realHeadless.renderSvg(svg)), { ...expected, idats: 1 }, svg);
+		}
 	});
 });

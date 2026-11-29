@@ -119,7 +119,13 @@ if (process.argv.includes("--browser-service")) {
 			// (Electron's default approves everything), and no download starts
 			// (a data: or blob: link never reaches the request guard, and
 			// Electron's default asks where to save with a dialog on screen).
-			app.on("web-contents-created", (_event, contents) => contents.setWindowOpenHandler(() => ({ action: "deny" })));
+			// WebRTC sends no UDP (owner, 2026-11-28; CSP cannot block it). TCP
+			// through a TURN server stays possible: closing that needs the v2
+			// executor's own window and session.
+			app.on("web-contents-created", (_event, contents) => {
+				contents.setWindowOpenHandler(() => ({ action: "deny" }));
+				contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
+			});
 			session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
 			session.defaultSession.setPermissionCheckHandler(() => false);
 			session.defaultSession.on("will-download", (event) => event.preventDefault());

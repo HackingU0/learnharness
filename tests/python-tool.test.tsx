@@ -62,6 +62,7 @@ const fake: HeadlessApi = {
 	unavailableReason: () => null,
 	runDemo: async () => { throw new Error("unexpected demo"); },
 	runPython: (request) => { requests.push(request); return answer(request); },
+	pythonUnavailableReason: () => null,
 	renderSvg: async () => { throw new Error("unexpected render"); },
 	renderPdfPages: async () => { throw new Error("unexpected render"); },
 };

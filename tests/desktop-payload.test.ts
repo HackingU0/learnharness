@@ -20,6 +20,7 @@ const SANDBOX_LOCK = { packages: {
 } };
 const SANDBOX_RUNTIME = ["pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_stdlib.zip", "numpy.whl", "matplotlib.whl", "sympy.whl", "mpmath.whl"].map((file) => path.join("pyodide", file));
 const SANDBOX_FONTS = ["NotoSansSC-Regular.gb2312.otf", "NotoSansSC-Bold.gb2312.otf", "LICENSE", "README.md"];
+const SANDBOX_LICENSES = ["MPL-2.0.txt", "CPython-LICENSE.txt", "CPython-incorporated-software.rst"];
 const AUTHORING_DOCS = [
 	"plugin-authoring.md", "plugin-architecture.md", "plugin-question-contract.md",
 	"plugin-problem-contract.md", "plugin-session-extension-contract.md", "plugin-tree-contract.md",
@@ -78,7 +79,8 @@ function withPayload(test: (fixture: {
 		// The Python sandbox's traced runtime: a lock naming a small closure.
 		write("scripts/setup-pyodide.mjs", fs.readFileSync(new URL("../scripts/setup-pyodide.mjs", import.meta.url), "utf8"));
 		for (const file of SANDBOX_FONTS) write(path.join("vendor", "fonts", file));
-		for (const file of [...SANDBOX_RUNTIME, ...SANDBOX_FONTS.map((font) => path.join("fonts", font)), "THIRD-PARTY.md", path.join("licenses", "MPL-2.0.txt")]) {
+		for (const file of SANDBOX_LICENSES) write(path.join("vendor", "licenses", file));
+		for (const file of [...SANDBOX_RUNTIME, ...SANDBOX_FONTS.map((font) => path.join("fonts", font)), "THIRD-PARTY.md", ...SANDBOX_LICENSES.map((license) => path.join("licenses", license))]) {
 			write(path.join(STANDALONE, "vendor", file));
 		}
 		write(path.join(STANDALONE, "vendor", "pyodide", "pyodide-lock.json"), JSON.stringify(SANDBOX_LOCK));
@@ -227,7 +229,9 @@ describe("desktop standalone payload", () => {
 	});
 
 	it("refuses a payload whose Python sandbox runtime was not traced whole", () => {
-		for (const missing of [path.join("pyodide", "mpmath.whl"), path.join("pyodide", "pyodide-lock.json"), path.join("fonts", "NotoSansSC-Bold.gb2312.otf"), path.join("licenses", "MPL-2.0.txt")]) withPayload(({ root, run }) => {
+		// Every licence text in vendor/licenses must ship, CPython's included (owner decision, 2026-11-28).
+		assert.deepEqual(fs.readdirSync(path.resolve("vendor/licenses")).sort(), [...SANDBOX_LICENSES].sort(), "the fixture carries the repo's licence texts");
+		for (const missing of [path.join("pyodide", "mpmath.whl"), path.join("pyodide", "pyodide-lock.json"), path.join("fonts", "NotoSansSC-Bold.gb2312.otf"), ...SANDBOX_LICENSES.map((license) => path.join("licenses", license))]) withPayload(({ root, run }) => {
 			fs.rmSync(path.join(root, STANDALONE, "vendor", missing));
 			const result = run();
 			assert.equal(result.status, 1, missing);

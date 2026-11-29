@@ -19,6 +19,8 @@ npm run desktop:dev    # Next dev + Electron on localhost:3000
 
 `npm run pyodide:setup` 把 Python 沙箱用的 Pyodide 314.0.8 和 numpy、matplotlib、sympy 的 wheel（约 31 MB）放进不纳入 Git 的 `vendor/pyodide/`，每个文件都按 sha256 校验，对不上就报错退出。`dev` 和 `build` 会先运行它：文件已齐全时只校验，不联网；缺了才下载，所以全新检出的第一次需要网络。默认从 jsDelivr 下载，`PYODIDE_BASE_URL` 可换成别的镜像，`--from <目录>` 从本地目录复制。中文字体子集直接提交在 `vendor/fonts/`，来源和生成方法见那里的 README。
 
+Python 沙箱运行在浏览器助手（`electron/main.cjs` 的 `--browser-service`）的页面里，互动演示的检查也在那里。CSP 拦不住 WebRTC（Electron 44 不认 `webrtc 'block'`），所以助手给每个页面都设了 WebRTC 策略 `disable_non_proxied_udp`，页面发不出 UDP（STUN）。残留风险：经 TURN 服务器走 TCP 的连接仍然可以建立。要把它也堵上，需要 v2 设计里给执行器单独的窗口和会话。
+
 `desktop:dev` 会等到开发服务器能响应 HTTP 后才打开 Electron 窗口，其中包括核心包暂存和首个路由的编译。启动总预算为 30 秒；服务器不可用时会在终端/日志中报错并以失败状态退出，而 Next 的开发错误页面仍会正常显示。
 
 对于社区/开发者插件，请在其源码目录中构建，并按照[安装指南](plugin-authoring.md#包与安装)操作。生成的 `core-plugins/`、插件的 `dist/`、`.sdk/` 和 `node_modules/` 都不纳入 Git。UI Showcase 仍是开发者示例，不是随应用发布的核心包。切勿安装使用保留核心 ID 的社区包。

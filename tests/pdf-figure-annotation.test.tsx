@@ -150,6 +150,7 @@ function fakeHeadless(): HeadlessApi & { svgCalls: string[] } {
 		runPython: async () => {
 			throw new Error("unexpected demo run");
 		},
+		pythonUnavailableReason: () => null,
 		renderSvg: async (svg) => {
 			svgCalls.push(svg);
 			return raster(4, 3);
@@ -538,13 +539,18 @@ describe("visual maker with a PDF page (fake model + fake source)", () => {
 		for (const input of [{ brief: "b", pdf: source }, { brief: "b", image }]) {
 			const { engine, requests } = scripted([
 				fauxAssistantMessage([fauxToolCall("run_python", { code: "print(1)" }, { id: "p1" })], { stopReason: "toolUse" }),
-				fauxAssistantMessage([fauxText("Cannot annotate this.")]),
+				fauxAssistantMessage([fauxToolCall("write_svg", { svg: marked(80, 60) }, { id: "w1" })], { stopReason: "toolUse" }),
+				fauxAssistantMessage([fauxText("Done.")]),
+				fauxAssistantMessage([fauxText("Looked at it.")]),
 			]);
 			const result = await runVisualMaker(input, { engine, headless: fakeHeadless() });
-			assert.equal(result.svg, "");
+			assert.equal(result.svg, marked(80, 60));
 			assert.ok(!JSON.stringify(requests[0]).includes("run_python"), "neither declared nor in the instructions");
 			assert.match(text(requests[0]!), /Your tools:\n/);
 			assert.match(text(requests[1]!), /ERROR: unknown tool "run_python"\. Use write_svg, edit_svg, (render_svg, or crop_page|or render_svg)\./);
+			// Owner decision 2026-11-28: only a job that offers run_python is told to fix with it.
+			assert.match(text(requests[3]!), /reply with just your notes; otherwise call write_svg with fixes and render again\./);
+			assert.ok(!text(requests[3]!).includes("or run_python)"));
 		}
 	});
 });

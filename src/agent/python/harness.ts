@@ -23,6 +23,9 @@ export interface PythonRunResult {
 	report: string;
 	error?: string;
 	timedOut?: boolean;
+	/** The sandbox itself failed (runtime files, helper, page boot), not the
+	 *  code; `error` may then name local paths and developer commands. */
+	unavailable?: boolean;
 }
 
 /** The sandbox loads these and only these (setup-pyodide.mjs fetches the same set). */

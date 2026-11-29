@@ -124,7 +124,7 @@ try {
 		...Object.keys(pyodideFiles(path.join(traced, "pyodide"))).map((name) => path.join("pyodide", name)),
 		...fs.readdirSync(path.join(ROOT, "vendor", "fonts")).map((name) => path.join("fonts", name)),
 		"THIRD-PARTY.md",
-		path.join("licenses", "MPL-2.0.txt"),
+		...fs.readdirSync(path.join(ROOT, "vendor", "licenses")).map((name) => path.join("licenses", name)),
 	];
 	const missing = files.filter((file) => !exists(path.join(traced, file)));
 	if (missing.length) throw new Error(`missing ${missing.join(", ")}`);
