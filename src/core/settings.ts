@@ -531,6 +531,12 @@ export interface CompactionSettings {
 	includeReasoning?: boolean;
 }
 
+export interface LearnerSettings {
+	profile?: string;
+}
+
+export const LEARNER_PROFILE_MAX_CHARS = 4000;
+
 /** THE record. Every section optional (delta); unknown top-level keys are
  *  preserved verbatim by the sanitizer (forward-compat with newer records). */
 export interface UserSettings {
@@ -547,6 +553,8 @@ export interface UserSettings {
 	appearance?: AppearanceSettings;
 	graph?: GraphSettings;
 	compaction?: CompactionSettings;
+	/** What the learner wrote about themself; read by the conversation agents. */
+	learner?: LearnerSettings;
 	[key: string]: unknown;
 }
 
@@ -890,6 +898,12 @@ function sanitizeGraph(raw: Record<string, unknown>): GraphSettings {
 	return out;
 }
 
+function sanitizeLearner(raw: unknown): LearnerSettings {
+	const profile = raw !== null && typeof raw === "object" ? (raw as Record<string, unknown>).profile : undefined;
+	const capped = typeof profile === "string" ? profile.slice(0, LEARNER_PROFILE_MAX_CHARS) : "";
+	return capped.trim() ? { profile: capped } : {};
+}
+
 /** clamp-never-reject (the sanitizer's discipline): a finite positive
  *  number floors to COMPACTION_THRESHOLD_FLOOR, anything else drops (the
  *  factory default resolves at read time). Exported for the PUT parser's
@@ -954,6 +968,7 @@ export function sanitizeUserSettings(raw: unknown): UserSettings | null {
 	if (r.compaction !== undefined && r.compaction !== null && typeof r.compaction === "object") {
 		out.compaction = sanitizeCompaction(r.compaction as Record<string, unknown>);
 	}
+	if (r.learner !== undefined) out.learner = sanitizeLearner(r.learner);
 	// Unknown top-level keys ride along untouched (forward-compat). One
 	// known-DEAD key is stripped instead of riding: `chat` (the old
 	// default-settings section) died with per-session models (owner,

@@ -58,4 +58,5 @@ export const artifactRenderers: Record<string, ComponentType<ArtifactPartProps>>
 	list_sessions: ToolCallCard,
 	list_propositions: ToolCallCard,
 	list_open_gaps: ToolCallCard,
+	update_profile: ToolCallCard,
 };

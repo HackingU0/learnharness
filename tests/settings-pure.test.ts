@@ -289,6 +289,14 @@ describe("classifyKeys — the Keys section's two-group projection", () => {
 		assert.ok(!stored.addable.some((p) => p.id === "openrouter"));
 	});
 
+	it("a stored legacy fallback var is a provider key row, not an unknown variable", () => {
+		const qwen: ProviderKeyInfo[] = [{ id: "qwen-token-plan", envVar: "QWEN_TOKEN_PLAN_TEAM_API_KEY", fallbackEnvVars: ["QWEN_TOKEN_PLAN_API_KEY"], label: "Qwen Token Plan Team" }];
+		const out = classifyKeys([synth("QWEN_TOKEN_PLAN_API_KEY", true)], qwen);
+		assert.deepEqual(out.providerRows.map((r) => r.id), ["QWEN_TOKEN_PLAN_API_KEY"]);
+		assert.equal(out.unknownRows.length, 0);
+		assert.equal(out.addable.length, 0);
+	});
+
 	it("stored provider keys land in providerRows; the Add dropdown drops them", () => {
 		const out = classifyKeys([synth("GROQ_API_KEY", true)], providers);
 		assert.equal(out.providerRows.length, 1);

@@ -88,7 +88,7 @@ export function proberGraphTools(ctx: GraphToolContext): Record<string, AgentToo
 				"cleanly — missed, missed at high confidence, \"I don't know\", \"I know it but can't recall it\", or correct but hesitant. " +
 				"A pass in that same session does not close it; only a clean cold retest in a later session (a question carrying retestOf) does. " +
 				"Each line carries the session id, the node id, the status, the confidence, the date, and the last such check's question. " +
-				"Use it to test the gaps this session's goal depends on COLD (no hints, fresh surface) before building on them; ignore gaps on unrelated strands.",
+				"When probing, test COLD (no hints, fresh surface) only the gaps in the same subject and on the same concept as this session's goal; merely related does not count.",
 			parameters: listSessionsInput,
 			execute: serverExecute("list_open_gaps", listSessionsInput, async (): Promise<string> => {
 				return formatOpenGaps(openGapsFromStore(ctx.chatStore, { excludeChatId: ctx.chatId }));

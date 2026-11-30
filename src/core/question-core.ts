@@ -274,15 +274,12 @@ export const quizInputObject = Type.Object({
  *  teacher, so nothing invites misuse). Structurally identical to
  *  quizInputBase (the old superRefine never reached the wire — it ran at
  *  the call boundary, where quizInputProblems runs now). */
-export const probeQuizInputSchema = Type.Object({ ...quizInputBase.properties, retestOf: Type.Optional(retestOfField()) });
+export const probeQuizInputSchema = Type.Object({ retestOf: Type.Optional(retestOfField()), ...quizInputBase.properties });
 
 /** The cold-retest link (2026-11): a probe-phase question that retests an
  *  open gap from an earlier session names it, so a clean pass here can
  *  close it there (open-gaps.ts). A function, not a shared constant: each
- *  schema gets its own TypeBox node.
- *  ponytail: trails the schema, where models drop metadata most (the
- *  2026-10-09 drops); a dropped link only leaves a gap open longer. Move it
- *  first if gaps visibly fail to close after cold passes. */
+ *  schema gets its own TypeBox node. */
 export function retestOfField() {
 	return Type.Object(
 		{ chatId: Type.String(), nodeId: Type.String() },
@@ -335,7 +332,7 @@ export const explainInputBase = Type.Object({
 });
 
 /** The PROBE-side recall declaration: the base + the cold-retest link. */
-export const probeExplainInputSchema = Type.Object({ ...explainInputBase.properties, retestOf: Type.Optional(retestOfField()) });
+export const probeExplainInputSchema = Type.Object({ retestOf: Type.Optional(retestOfField()), ...explainInputBase.properties });
 
 /** The TEACH-side explain object: base + the teaching-cycle role field
  *  and the plan-position field (same semantics as the quiz's — the seam

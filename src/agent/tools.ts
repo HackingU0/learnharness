@@ -25,6 +25,7 @@ import { findTool } from "./tools/find.ts";
 import { grepTool } from "./tools/grep.ts";
 import { createShowImageTool } from "./tools/show-image.ts";
 import { createPythonTool } from "./tools/python.ts";
+import { updateProfileTool, type ProfileToolContext } from "./tools/profile.ts";
 import { healToolRecord } from "./tools/heal.ts";
 import type { GraphStore } from "../core/ports.ts";
 
@@ -282,7 +283,7 @@ export const gradeRecallTool: AgentTool<typeof gradeRecallInput> = {
 /** The prober's registry context: the probe's own needs (probe_done —
  *  ProbeDoneContext) PLUS the job-dispatch wiring, since the owner ruling
  *  (2026-09-20) puts research + pdf in the probe phase's registry too. */
-export interface ProberToolContext extends ProbeDoneContext {
+export interface ProberToolContext extends ProbeDoneContext, ProfileToolContext {
 	/** Creates the job record (deduped by toolCallId). */
 	jobStore: JobStore;
 	/** Fire the background runner for a freshly created job. */
@@ -358,6 +359,7 @@ export function createProberTools(
 				...(ctx.graphStore
 					? proberGraphTools({ chatStore: ctx.chatStore, graphStore: ctx.graphStore, chatId: ctx.chatId })
 					: {}),
+				...(ctx.appendProfile ? { update_profile: updateProfileTool(ctx.appendProfile) } : {}),
 				...done,
 			},
 				withoutMechanics(enabled),
@@ -409,7 +411,7 @@ export function teachQuizToolFor(ctx: Pick<PlanToolContext, "chatId" | "chatStor
 	};
 }
 
-export interface TeacherToolContext extends PlanToolContext {
+export interface TeacherToolContext extends PlanToolContext, ProfileToolContext {
 	/** Job-tool wiring (sub-agent dispatch): the job store + the runner's
 	 *  spawn seam. The composition root injects both. */
 	jobStore: JobStore;
@@ -485,6 +487,7 @@ export function createTeacherTools(
 			python: createPythonTool(ctx),
 			...planTools(ctx),
 			...jobTools({ chatId: ctx.chatId, jobStore: ctx.jobStore, spawn: ctx.spawn, searchAvailable: ctx.searchAvailable }),
+			...(ctx.appendProfile ? { update_profile: updateProfileTool(ctx.appendProfile) } : {}),
 		},
 		withoutMechanics(enabled),
 		),

@@ -275,7 +275,7 @@ async function productionEngineFor(record: ChatRecord): Promise<SideEngine | Res
 		const engine = piEngineForSpec(spec, false, { captured() {}, beforeDispatch() {}, noDispatch() { denied = true; } },
 			() => stores.settingsStore.readSettings()?.models?.strong?.cacheRetention);
 		return { ...engine, sideUsageAdmitted: () => !denied };
-	} catch { return Response.json({ error: tr("所选模型不可用。", "The selected model is unavailable.") }, { status: 503 }); }
+	} catch { return Response.json({ error: tr("所选模型已不可用。请在对话的模型选择器中选择其他模型（新会话的默认模型在“设置 → 模型”中修改）。", "This model is no longer available. Pick another in this chat's model picker (change the default for new chats in Settings → Models).") }, { status: 503 }); }
 }
 interface SideChatGlobal { __lhSideChatService?: SideChatService }
 export const sideChats: SideChatService = ((globalThis as typeof globalThis & SideChatGlobal).__lhSideChatService ??= createSideChatService({

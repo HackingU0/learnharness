@@ -57,6 +57,7 @@ describe("SettingsDialog (the designed surface, SSR)", () => {
 		const expected = [
 			["keys", "服务商", "key"],
 			["agent", "智能体", "bot"],
+			["learner", "关于我", "user"],
 			["appearance", "外观", "palette"],
 			["graph", "图谱", "waypoints"],
 			["keyboard", "键盘", "keyboard"],

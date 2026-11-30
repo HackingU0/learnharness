@@ -24,11 +24,12 @@ import type {
 	GeneralSettings,
 	DictationSettings,
 	GraphSettings,
+	LearnerSettings,
 	ModelsSettings,
 	ModelSlot,
 	RoleModelOverride,
 } from "../core/settings.ts";
-import { BACKGROUND_MODEL_ROLES, CACHE_RETENTIONS, COMPACTION_THRESHOLD_FLOOR, CUSTOM_MODEL_PIN_FLOOR, EXTRACTION_CHUNK_TOKENS_FLOOR, isTranscriptMaxWidth, MODEL_SLOTS, TRANSCRIPT_WIDTH_MAX_REM, TRANSCRIPT_WIDTH_MIN_REM } from "../core/settings.ts";
+import { BACKGROUND_MODEL_ROLES, CACHE_RETENTIONS, COMPACTION_THRESHOLD_FLOOR, CUSTOM_MODEL_PIN_FLOOR, EXTRACTION_CHUNK_TOKENS_FLOOR, isTranscriptMaxWidth, LEARNER_PROFILE_MAX_CHARS, MODEL_SLOTS, TRANSCRIPT_WIDTH_MAX_REM, TRANSCRIPT_WIDTH_MIN_REM } from "../core/settings.ts";
 import { WRITABLE_TOOL_KEYS } from "../core/pending.ts";
 import { isSearchEngineId, SEARCH_ENGINES } from "../core/search.ts";
 import { isDictationLanguage } from "../core/dictation.ts";
@@ -513,6 +514,18 @@ export function parseCustomModelOverridesBody(
 	return { ok: true, settings: out };
 }
 
+/** learner: { profile?: string } — an empty profile is absent. */
+export function parseLearnerSettingsBody(body: unknown): SettingsBodyResult<LearnerSettings> {
+	const raw = asRecord(body);
+	if (!raw) return { ok: false, error: tr("无效的 JSON 请求体", "Invalid JSON body") };
+	if (raw.profile === undefined) return { ok: true, settings: {} };
+	if (typeof raw.profile !== "string") return { ok: false, error: tr("profile 必须是字符串", "profile must be a string") };
+	if (raw.profile.length > LEARNER_PROFILE_MAX_CHARS) {
+		return { ok: false, error: tr(`profile 不能超过 ${LEARNER_PROFILE_MAX_CHARS} 个字符`, `profile must be at most ${LEARNER_PROFILE_MAX_CHARS} characters`) };
+	}
+	return { ok: true, settings: raw.profile.trim() ? { profile: raw.profile } : {} };
+}
+
 /** The section→parser map for PUT /api/settings/[section]. The custom endpoint
  *  is NOT a section — it connects via POST /api/custom-provider. */
 export const SETTINGS_SECTIONS = {
@@ -525,6 +538,7 @@ export const SETTINGS_SECTIONS = {
 	models: parseModelsSettingsBody,
 	dictation: parseDictationSettingsBody,
 	claudeCode: parseClaudeCodeSettingsBody,
+	learner: parseLearnerSettingsBody,
 } as const;
 
 export type SettingsSectionName = keyof typeof SETTINGS_SECTIONS;

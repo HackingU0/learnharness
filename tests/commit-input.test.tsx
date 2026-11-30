@@ -486,3 +486,81 @@ it("server appearance refresh cannot undo a newer canonical live save", async ()
 	await f.render(<AppearanceProvider initialAppearance={{ proseFontSize: 12 }} initialTheme={DEFAULT_THEME}><SettingsDialogProvider><Probe /></SettingsDialogProvider></AppearanceProvider>);
 	assert.equal(input.value, "20"); assert.equal(liveSize, 20);
 }));
+
+it("About me loads the saved profile, keeps the draft on a rejected save, and saves the section", async () => fixture(async f => {
+	const writes: unknown[] = [];
+	let reject = true;
+	let learner: { profile?: string } = { profile: "AP Calculus" };
+	f.setFetch(async (url, init) => {
+		if (String(url) === "/api/settings") return Response.json({ settings: { version: 1, learner } });
+		assert.equal(String(url), "/api/settings/learner");
+		const body = JSON.parse(String(init?.body));
+		writes.push(body);
+		if (reject) return Response.json({ error: "rejected" }, { status: 400 });
+		learner = body.profile ? body : {};
+		return Response.json({ settings: { version: 1, learner } });
+	});
+	// linkedom's textarea.value mirrors textContent: read React's controlled value.
+	const props = () => Object.entries(field()).find(([key]) => key.startsWith("__reactProps"))![1];
+	const shown = () => props().value;
+	const type = (value: string) => act(async () => { props().onChange({ target: { value } }); });
+	await f.render(<SettingsDialogBody initialSection="learner" onClose={() => {}} />);
+	const field = () => f.input("[data-testid='learner-profile']");
+	const save = () => document.querySelector<HTMLButtonElement>("[data-testid='learner-profile-save']")!;
+	const click = () => act(async () => { save().dispatchEvent(new window.Event("click", { bubbles: true })); });
+	assert.equal(shown(), "AP Calculus");
+	assert.equal(save().disabled, true);
+	await type("AP Chemistry");
+	await click();
+	assert.match(document.querySelector("[data-testid='settings-error']")!.textContent!, /rejected/);
+	assert.equal(shown(), "AP Chemistry");
+	assert.equal(save().disabled, false);
+	reject = false;
+	await click();
+	assert.equal(document.querySelector("[data-testid='settings-error']"), null);
+	assert.equal(save().disabled, true);
+	await type("");
+	await click();
+	assert.equal(document.querySelector("[data-testid='settings-error']"), null);
+	assert.equal(shown(), "");
+	assert.equal(save().disabled, true);
+	assert.deepEqual(writes, [{ profile: "AP Chemistry" }, { profile: "AP Chemistry" }, { profile: "" }]);
+}));
+
+it("About me never overwrites an addition made while editing until the learner saves again", async () => fixture(async f => {
+	const writes: unknown[] = [];
+	let learner = { profile: "AP Calculus" };
+	let readFails = false;
+	f.setFetch(async (url, init) => {
+		if (String(url) === "/api/settings") return readFails ? Response.json({}, { status: 500 }) : Response.json({ settings: { version: 1, learner } });
+		assert.equal(String(url), "/api/settings/learner");
+		learner = JSON.parse(String(init?.body));
+		writes.push(learner);
+		return Response.json({ settings: { version: 1, learner } });
+	});
+	await f.render(<SettingsDialogBody initialSection="learner" onClose={() => {}} />);
+	const field = () => f.input("[data-testid='learner-profile']");
+	const props = () => Object.entries(field()).find(([key]) => key.startsWith("__reactProps"))![1];
+	const save = () => document.querySelector<HTMLButtonElement>("[data-testid='learner-profile-save']")!;
+	const click = () => act(async () => { save().dispatchEvent(new window.Event("click", { bubbles: true })); });
+	const conflict = () => document.querySelector("[data-testid='learner-profile-conflict']");
+	await act(async () => { props().onChange({ target: { value: "AP Chemistry" } }); });
+	learner = { profile: "AP Calculus\nstudied derivatives" };
+	await click();
+	assert.deepEqual(writes, []);
+	assert.equal(props().value, "AP Chemistry");
+	assert.equal(conflict()!.getAttribute("role"), "alert");
+	assert.match(conflict()!.textContent!, /AP Calculus\nstudied derivatives/);
+	assert.equal(save().disabled, false);
+	readFails = true;
+	await click();
+	assert.deepEqual(writes, []);
+	assert.equal(props().value, "AP Chemistry");
+	assert.ok(document.querySelector("[data-testid='settings-error']"));
+	readFails = false;
+	await click();
+	assert.deepEqual(writes, [{ profile: "AP Chemistry" }]);
+	assert.equal(conflict(), null);
+	assert.equal(document.querySelector("[data-testid='settings-error']"), null);
+	assert.equal(save().disabled, true);
+}));

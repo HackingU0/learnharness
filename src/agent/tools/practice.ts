@@ -30,11 +30,12 @@ import type { LhMessage } from "../../core/native-messages.ts";
 import { concludeResult, invalidInputResult, problemResult } from "../tool-execute.ts";
 import { healEncodedArguments, healToolRecord } from "./heal.ts";
 import { createPythonTool } from "./python.ts";
+import { updateProfileTool, type ProfileToolContext } from "./profile.ts";
 import { filterEnabledTools, type EnabledTools } from "../../core/pending.ts";
 
 
 /** The record-reading context the gates need (the plan-tools idiom). */
-export interface PracticeToolContext {
+export interface PracticeToolContext extends ProfileToolContext {
 	chatId: string;
 	chatStore: { getChat(id: string): { messages: LhMessage[]; kind?: string } | null };
 	/** The WHOLE-graph node list, read fresh per pose (owner round 9 — the
@@ -76,7 +77,7 @@ export function createPracticeGate(ctx: PracticeToolContext): PracticeGate {
 /** The native pose = the shared pose fields + the cold-retest link (2026-11):
  *  a problem that retests an open gap names it, so a clean solve closes it
  *  (open-gaps.ts). Native only — plugin problem types keep the shared fields. */
-export const problemInputObject = Type.Object({ ...practiceProblemInputSchema.properties, retestOf: Type.Optional(retestOfField()) });
+export const problemInputObject = Type.Object({ retestOf: Type.Optional(retestOfField()), ...practiceProblemInputSchema.properties });
 
 export type ProblemInput = Static<typeof problemInputObject>;
 
@@ -225,5 +226,6 @@ export function practiceTools(ctx: PracticeToolContext, gate: PracticeGate = cre
 		...(jobs?.research ? { research: jobs.research } : {}),
 		...(jobs ? { pdf: jobs.pdf! } : {}),
 		...(ctx.graph ? proberGraphTools({ ...ctx.graph, chatId: ctx.chatId }) : {}),
+		...(ctx.appendProfile ? { update_profile: updateProfileTool(ctx.appendProfile) } : {}),
 	});
 }

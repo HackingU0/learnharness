@@ -34,6 +34,7 @@ import { fileAccessPolicy } from "./file-access.ts";
 import { collectToolCallIds } from "./pi/call-ids.ts";
 import { providerEventNote } from "../agent/provider-events.ts";
 import { effectiveSettings, stores } from "./stores.ts";
+import { parseLearnerSettingsBody } from "./settings-body.ts";
 import { getPluginAgentContributions, getPluginHost } from "./plugins.ts";
 import { preparePluginQuestionSubmission, reconcilePluginQuestionCompatibility, type QuestionTypeResolver } from "./plugin-questions.ts";
 import { searchAvailable, searchProvider } from "./search.ts";
@@ -201,6 +202,17 @@ setJobRespawn((jobId) => void jobRunner.runJob(jobId));
 // tools read it fresh per call (allowed folders + the app's private paths).
 setFileAccessPolicy(fileAccessPolicy);
 
+/** Appends one line to the learner's profile. Returns why nothing was
+ *  written, or null on success. */
+export function appendLearnerProfile(line: string): string | null {
+	const record = stores.settingsStore.readSettings() ?? { version: 1 };
+	const current = record.learner?.profile;
+	const parsed = parseLearnerSettingsBody({ profile: current ? `${current}\n${line}` : line });
+	if (!parsed.ok) return parsed.error;
+	stores.settingsStore.writeSettings({ ...record, learner: parsed.settings });
+	return null;
+}
+
 /** The route-facing entry: parse {chatId, input} and run one turn. */
 export async function handleChatRequest(
 	req: Request,
@@ -360,7 +372,7 @@ export async function handleChatInput(
 		conversationEngine = piEngineForSpec(conversation, () => callPurpose.background, lifecycle, retentionForSlot("strong"));
 		compactionEngine = piEngineForSpec(conversation, true, undefined, retentionForSlot("strong"));
 	}
-	catch { return Response.json({ error: conversation.provider === "chatgpt" ? chatGPTStreamError("model catalog") : isSubscriptionProvider(conversation.provider) ? nativeSubscriptionError(conversation.provider, "model catalog") : tr("所选模型不可用。", "The selected model is unavailable.") }, { status: 503 }); }
+	catch { return Response.json({ error: conversation.provider === "chatgpt" ? chatGPTStreamError("model catalog") : isSubscriptionProvider(conversation.provider) ? nativeSubscriptionError(conversation.provider, "model catalog") : tr("所选模型已不可用。请在对话的模型选择器中选择其他模型（新会话的默认模型在“设置 → 模型”中修改）。", "This model is no longer available. Pick another in this chat's model picker (change the default for new chats in Settings → Models).") }, { status: 503 }); }
 	const capturedPolicy = submissionImagePolicyKey(conversationEngine);
 	const capturedConversation = JSON.stringify(conversation);
 	try {
@@ -695,6 +707,7 @@ export async function handleChatInput(
 	let pendingSideBudgetError: Error | undefined;
 	const agentOpts: AgentBuildOptions = {
 		pluginContributions,
+		learnerProfile: stores.settingsStore.readSettings()?.learner?.profile,
 		engine,
 		callPurpose,
 		requestCycle,
@@ -759,6 +772,7 @@ export async function handleChatInput(
 					{
 						chatId,
 						chatStore: stores.chatStore,
+						appendProfile: appendLearnerProfile,
 						// TARGET VALIDATION (owner round 9): the practice tools read the
 						// WHOLE graph fresh per pose — targets validate against every
 						// proposition, not just the session's picks (pickless sessions
@@ -782,6 +796,7 @@ export async function handleChatInput(
 			? createSelfStudyAgent(
 					{
 						chatId,
+						appendProfile: appendLearnerProfile,
 						chatStore: stores.chatStore,
 						jobStore: stores.jobStore,
 						spawn: (job, input) => void jobRunner.runJob(job.id, input),
@@ -794,6 +809,7 @@ export async function handleChatInput(
 			? createTeacherAgent(
 					{
 						chatId,
+						appendProfile: appendLearnerProfile,
 						chatStore: stores.chatStore,
 						jobStore: stores.jobStore,
 						spawn: (job, input) => void jobRunner.runJob(job.id, input),
@@ -806,6 +822,7 @@ export async function handleChatInput(
 			: createProberAgent(
 					{
 						chatId,
+						appendProfile: appendLearnerProfile,
 						chatStore: stores.chatStore,
 						deliver: (steer) => void deliverJobResult(steer),
 						// Fix wave (2026-09-20): the prober carries research + pdf

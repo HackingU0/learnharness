@@ -33,7 +33,7 @@ import {
 	type ReactNode,
 	type RefObject,
 } from "react";
-import { BotIcon, KeyIcon, KeyboardIcon, PaletteIcon, PlugIcon, PuzzleIcon, SettingsIcon, WaypointsIcon, type LucideIcon } from "lucide-react";
+import { BotIcon, KeyIcon, KeyboardIcon, PaletteIcon, PlugIcon, PuzzleIcon, SettingsIcon, UserIcon, WaypointsIcon, type LucideIcon } from "lucide-react";
 import { HostDialog } from "@/components/host-dialog";
 import { useInteractionLayers, type CloseOutcome } from "@/components/interaction-layers";
 import {
@@ -55,6 +55,7 @@ import { KeysSection } from "./keys-section.tsx";
 import { Hint } from "@/components/ui/hint";
 import { AppearanceSection, GraphSection } from "./appearance-section.tsx";
 import { KeyboardSection } from "./keyboard-section.tsx";
+import { AboutSection } from "./about-section.tsx";
 import { PluginsSection } from "./plugins-section.tsx";
 import { PluginSettingsPage } from "./plugin-settings-page.tsx";
 import { usePlugins } from "@/components/plugins";
@@ -68,6 +69,7 @@ import { tr } from "@/src/core";
 const SECTIONS = [
 	{ id: "keys", label: tr("服务商", "Providers"), icon: KeyIcon },
 	{ id: "agent", label: tr("智能体", "Agent"), icon: BotIcon },
+	{ id: "learner", label: tr("关于我", "About me"), icon: UserIcon },
 	{ id: "appearance", label: tr("外观", "Appearance"), icon: PaletteIcon },
 	{ id: "graph", label: tr("图谱", "Graph"), icon: WaypointsIcon },
 	{ id: "keyboard", label: tr("键盘", "Keyboard"), icon: KeyboardIcon, hint: tr("存储在此设备上", "Stored on this device") },
@@ -309,7 +311,7 @@ export function SettingsDialogBody({
 	 *  schema mistake caught by the validation surface). */
 	const write = useCallback(
 		async (
-			section: "general" | "agent" | "models" | "appearance" | "graph" | "compaction",
+			section: "general" | "agent" | "models" | "appearance" | "graph" | "compaction" | "learner",
 			body: object,
 			confirms?: (stored: UserSettings) => boolean,
 		): Promise<boolean> => {
@@ -318,7 +320,7 @@ export function SettingsDialogBody({
 			const ticket = ++authority.issued;
 			authority.pendingWrites++;
 			setError(null);
-			const name = tr(`${{ general: "通用", agent: "智能体", models: "模型", appearance: "外观", graph: "图谱", compaction: "上下文压缩" }[section]}：`, `${section}: `);
+			const name = tr(`${{ general: "通用", agent: "智能体", models: "模型", appearance: "外观", graph: "图谱", compaction: "上下文压缩", learner: "关于我" }[section]}：`, `${section}: `);
 			try {
 				const res = await fetch(`/api/settings/${section}`, {
 					method: "PUT",
@@ -361,6 +363,20 @@ export function SettingsDialogBody({
 		},
 		[onAppearanceChange, writeOrder],
 	);
+
+	/** The stored profile right now; null (error shown) when it can't be read. */
+	async function readLearnerProfile(): Promise<string | null> {
+		setError(null);
+		try {
+			const res = await fetch("/api/settings");
+			if (!res.ok) throw new Error(String(res.status));
+			const body = (await res.json()) as { settings: UserSettings | null };
+			return body.settings?.learner?.profile ?? "";
+		} catch (error) {
+			setError(`${tr("关于我：", "learner: ")}${error instanceof Error ? error.message : String(error)}`);
+			return null;
+		}
+	}
 
 	async function deletePromptOverride(path: string, remove: () => Promise<boolean>) {
 		const authority = writeOrder.current;
@@ -530,6 +546,19 @@ export function SettingsDialogBody({
 										onCompactionChange={(next: CompactionSettings) =>
 											write("compaction", next)
 										}
+									/>
+								</SettingsSection>
+							)}
+							{active === "learner" && (
+								<SettingsSection
+									title={tr("关于我", "About me")}
+									hint={tr("摸底、老师、练习和自学智能体都会读取这段内容。请勿填写敏感个人信息。", "The prober, teacher, practice and self-study agents read this. Leave out sensitive personal information.")}
+									testid="section-learner"
+								>
+									<AboutSection
+										profile={record.learner?.profile ?? ""}
+										load={readLearnerProfile}
+										save={(profile) => write("learner", { ...record.learner, profile })}
 									/>
 								</SettingsSection>
 							)}
