@@ -15,6 +15,8 @@ type QuestionInput = Readonly<PluginQuestionInput<ImmutableJson>>;
 type ProblemInput = Readonly<Omit<PluginProblemInput<ImmutableJson>, "target">> & { readonly target?: readonly string[] };
 export interface PluginNativeQuestionViewDraft {
   readonly dontKnow: boolean;
+  /** With dontKnow on a quiz: "I know it, but can't recall it" (2026-11). */
+  readonly fok?: boolean;
   readonly values: readonly string[];
   readonly otherSelected: boolean;
   readonly other: string;

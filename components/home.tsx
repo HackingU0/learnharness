@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./plugin-surfaces";
-import { CornerDownLeftIcon, DumbbellIcon } from "lucide-react";
+import { CompassIcon, CornerDownLeftIcon, DumbbellIcon } from "lucide-react";
 import { GraphView } from "@/components/graph-view";
 import { MinimalHome } from "@/components/minimal-home";
 import { SetupDialog } from "@/components/setup-dialog";
@@ -102,7 +102,7 @@ export function Home({
 	 *  may carry proposition picks from the chain table (the chip above
 	 *  the composer opens the picker; the picks seed the opening prompt).
 	 *  Not enforcing any input format — the picks are a convenience. */
-	const [mode, setMode] = useState<"teach" | "practice">("teach");
+	const [mode, setMode] = useState<"teach" | "practice" | "self-study">("teach");
 	const [practiceProps, setPracticeProps] = useState<{ id: string; name: string; statement: string }[]>([]);
 	const [chainSelectOpen, setChainSelectOpen] = useState(false);
 	// The chain table is CONTROLLED off this id set (the lifted pick).
@@ -120,8 +120,10 @@ export function Home({
 		}
 		void dictation.finish().then(() => begin());
 	};
-	const begin = async () => {
-		const t = topicRef.current.trim();
+	/** `preset`: the open-gaps cold test (2026-11) starts a practice session
+	 *  with a fixed opening through the same guards as a typed send. */
+	const begin = async (preset?: { text: string; kind: "practice" }) => {
+		const t = (preset?.text ?? topicRef.current).trim();
 		if (!t || startingRef.current) return;
 		// Unconfigured: the send INTERCEPTS into the setup flow (the draft
 		// stays in the textarea; the learner sends it after Save).
@@ -156,8 +158,8 @@ export function Home({
 			// chains among them); the prompt stays the learner's own words.
 			const target = await starterRef.current.start({
 				title: t,
-				...(mode === "practice" ? { kind: "practice" } : {}),
-				...(practiceProps.length > 0 ? { graphContext: { propositions: practiceProps } } : {}),
+				...(preset ? { kind: preset.kind } : mode !== "teach" ? { kind: mode } : {}),
+				...(!preset && practiceProps.length > 0 ? { graphContext: { propositions: practiceProps } } : {}),
 			}, fetch, JSON.stringify(catalog?.slots.strong));
 			router.push(target);
 		} catch {
@@ -203,6 +205,9 @@ export function Home({
 						practiceSelection={pickedIds}
 						onPracticeSelectionChange={setPracticeProps}
 						onChainSelectClose={() => setChainSelectOpen(false)}
+						// Only once a send can really start a session: begin() would
+						// otherwise route the preset into setup and drop it.
+						onColdTest={configured && !zeroKeys ? () => void begin({ text: tr("帮我冷测遗留缺口", "Cold-test my open gaps"), kind: "practice" }) : undefined}
 					/>
 				)}
 			</main>
@@ -278,7 +283,7 @@ export function Home({
 								void start();
 							}
 						}}
-						placeholder={mode === "practice" ? tr("你想练习什么？", "What do you want to practice?") : tr("你想学习什么？", "What do you want to learn?")}
+						placeholder={mode === "practice" ? tr("你想练习什么？", "What do you want to practice?") : mode === "self-study" ? tr("你想自学什么？", "What do you want to study on your own?") : tr("你想学习什么？", "What do you want to learn?")}
 						autoFocus
 						className="field-sizing-content lh-input max-h-48 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
 					/>
@@ -303,7 +308,7 @@ export function Home({
 						turns={[] as TurnUsage[]}
 						leadingSlot={
 							<div className="flex items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5" data-testid="home-mode-switch">
-								{(["teach", "practice"] as const).map((m) => (
+								{(["teach", "practice", "self-study"] as const).map((m) => (
 									<button
 										key={m}
 										type="button"
@@ -316,8 +321,8 @@ export function Home({
 												: "text-muted-foreground hover:text-foreground")
 										}
 									>
-										{m === "practice" ? <DumbbellIcon aria-hidden="true" className="size-3" /> : null}
-										{m === "teach" ? tr("教学", "Teach") : tr("练习", "Practice")}
+										{m === "practice" ? <DumbbellIcon aria-hidden="true" className="size-3" /> : m === "self-study" ? <CompassIcon aria-hidden="true" className="size-3" /> : null}
+										{m === "teach" ? tr("教学", "Teach") : m === "practice" ? tr("练习", "Practice") : tr("自学", "Self-study")}
 									</button>
 								))}
 							</div>

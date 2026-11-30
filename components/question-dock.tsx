@@ -511,6 +511,14 @@ function QuestionDockForm({
 	);
 
 	const toggle = (idx: number) => setSel(toggleOption(selectMode, sel, idx));
+	// The two non-answers are one radio pair: "I don't know" (fok false)
+	// and "I know it but can't recall" (fok true). Picking the active one
+	// clears it; picking the other switches.
+	const pickDontKnow = (fok: boolean) =>
+		setSel((prev) => {
+			const on = !(prev.dontKnow && !!prev.fok === fok);
+			return { ...prev, selected: new Set(), otherSelected: false, dontKnow: on, fok: on && fok };
+		});
 
 	const nativeCanSubmit =
 		qd.mode === "text"
@@ -526,7 +534,7 @@ function QuestionDockForm({
 		if (!viewReader) return;
 		const read = (): NativeQuestionViewState => {
 			const { sel, other, confIdx } = formValues.current;
-			return { question: qd, draft: { dontKnow: sel.dontKnow,
+			return { question: qd, draft: { dontKnow: sel.dontKnow, ...(sel.dontKnow && sel.fok ? { fok: true } : {}),
 				values: [...sel.selected].flatMap(index => qd.options[index] ? [qd.options[index]!.value] : []),
 				otherSelected: sel.otherSelected, other, text: answerTextRef.current, thinking: thinkingTextRef.current,
 				...(kind === "quiz" ? { confidence: CONFIDENCE_STOPS[confIdx] } : {}) } };
@@ -558,6 +566,7 @@ function QuestionDockForm({
 		const { sel, other, confIdx } = formValues.current;
 		const req: AnswerRequest = {
 			dontKnow: sel.dontKnow,
+			...(sel.dontKnow && sel.fok ? { fok: true } : {}),
 			values: [...sel.selected].map((i) => qd.options[i]!.value),
 			other: sel.otherSelected ? other : undefined,
 			text: qd.mode === "text" ? answerTextRef.current : undefined,
@@ -612,13 +621,13 @@ function QuestionDockForm({
 	// One row past the options is the trailing row: quiz → don't-know,
 	// ask → Other (a question never has both). Text mode (ask/explain)
 	// has no rows — the composer IS the answer surface.
+	// Quiz adds a second trailing row: "can't recall" (FOK, 2026-11).
 	const optionCount = qd.mode === "text" ? 0 : qd.options.length;
-	const rowCount = qd.mode === "text" ? 0 : optionCount + 1;
+	const rowCount = qd.mode === "text" ? 0 : optionCount + (kind === "quiz" ? 2 : 1);
 
 	const kbdAct = (idx: number) => {
 		if (idx < optionCount) toggle(idx);
-		else if (kind === "quiz")
-			setSel((prev) => ({ ...prev, selected: new Set(), otherSelected: false, dontKnow: !prev.dontKnow }));
+		else if (kind === "quiz") pickDontKnow(idx > optionCount);
 		else {
 			// Space on the ask's Other row (owner refinement round,
 			// 2026-09-24): SELECTING it focuses the input for typing, but
@@ -964,35 +973,38 @@ function QuestionDockForm({
 					);
 				})}
 
-				{kind === "quiz" && (
-					<button
-						type="button"
-						onClick={() =>
-							setSel((prev) => ({ ...prev, selected: new Set(), otherSelected: false, dontKnow: !prev.dontKnow }))
-						}
-						data-kbdrow={optionCount}
-						aria-pressed={sel.dontKnow}
-						className={cn(
-							// Option-row layout + radio circle (owner); the dashed
-							// outline stays — this is the deliberate non-answer.
-							QC_OPTION_ROW, "border-dashed",
-							sel.dontKnow ? "border-primary text-foreground" : "text-muted-foreground",
-							kbdIdx === optionCount && !sel.dontKnow && "ring-1 ring-border bg-accent/40",
-						)}
-					>
-						<span
+				{kind === "quiz" && ([
+					[false, tr("我不知道", "I don't know")],
+					[true, tr("我知道，但想不起来", "I know it, but can't recall it")],
+				] as const).map(([fok, label], i) => {
+					const on = sel.dontKnow && !!sel.fok === fok;
+					return (
+						<button
+							key={label}
+							type="button"
+							onClick={() => pickDontKnow(fok)}
+							data-kbdrow={optionCount + i}
+							aria-pressed={on}
 							className={cn(
-								QC_OPTION_MARK, "rounded-full",
-								sel.dontKnow
-									? "border-primary bg-primary text-primary-foreground"
-									: "border-muted-foreground/40",
+								// Option-row layout + radio circle (owner); the dashed
+								// outline stays — these are the deliberate non-answers.
+								QC_OPTION_ROW, "border-dashed",
+								on ? "border-primary text-foreground" : "text-muted-foreground",
+								kbdIdx === optionCount + i && !on && "ring-1 ring-border bg-accent/40",
 							)}
 						>
-							{sel.dontKnow && <span className="size-1.5 rounded-full bg-current" />}
-						</span>
-						<span>{tr("我不知道", "I don't know")}</span>
-					</button>
-				)}
+							<span
+								className={cn(
+									QC_OPTION_MARK, "rounded-full",
+									on ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/40",
+								)}
+							>
+								{on && <span className="size-1.5 rounded-full bg-current" />}
+							</span>
+							<span>{label}</span>
+						</button>
+					);
+				})}
 
 				{kind === "ask" && (
 					<div

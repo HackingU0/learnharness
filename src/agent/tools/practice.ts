@@ -16,6 +16,7 @@
 
 import { Type, type Static } from "typebox";
 import { practiceProblemInputSchema } from "../../core/practice-problems.ts";
+import { retestOfField } from "../../core/question-core.ts";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { resolveTargetId } from "../../core/chains.ts";
 import { readTool } from "./read.ts";
@@ -72,7 +73,10 @@ export function createPracticeGate(ctx: PracticeToolContext): PracticeGate {
 
 // ─── problem: the pose ───────────────────────────────────────────────────────
 
-export const problemInputObject = practiceProblemInputSchema;
+/** The native pose = the shared pose fields + the cold-retest link (2026-11):
+ *  a problem that retests an open gap names it, so a clean solve closes it
+ *  (open-gaps.ts). Native only — plugin problem types keep the shared fields. */
+export const problemInputObject = Type.Object({ ...practiceProblemInputSchema.properties, retestOf: Type.Optional(retestOfField()) });
 
 export type ProblemInput = Static<typeof problemInputObject>;
 

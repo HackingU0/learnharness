@@ -53,7 +53,10 @@
 
 缺口不另建存储，直接从已有的教学会话记录推导（`src/core/open-gaps.ts`）：
 
-- 对每个计划节点，看**最后一次**评分检验的结果：答错、高把握答错、选了"不知道"、低把握答对，都算遗留缺口；之后同一节点上的一次干净通过，就把它关掉。
+- 对每个计划节点，**最后一次没过**的评分检验就是遗留缺口：答错、高把握答错、选了"不知道"或"知道但想不起来"、低把握答对。
+- **同一会话内的通过不关闭缺口**（2026-11 修订）：修复后的复测、收尾的复测都发生在内容还"热"的时候。只有**后续会话**里的冷测干净通过才关闭它：摸底的 `probe`/`recall`，或练习的 `problem`，带 `retestOf: {chatId, nodeId}` 指回这个缺口。练习题以"做对，且没给提示或只给 R0"为干净通过。同一缺口被多次冷测时，以最近一次为准。
+- 首页显示遗留缺口数，并提供"冷测这些缺口"按钮：一键新建练习会话，开场逐个冷测。
+- 自由作答的判定由智能体调用 `grade_recall` 记录，和选择题一样计入。
 - 预测题不计入。
 
 工具 `list_open_gaps` 提供给摸底和练习，和 `list_sessions` 受同一个设置开关控制：
@@ -64,13 +67,37 @@
 **依据**：分多次、每次都检索到答对，比一次学完牢固得多（Rawson & Dunlosky 2022）；隔一段时间、不给提示的作答，才能反映真实的保持情况（延迟判断的准确度远高于当场判断，g = 0.93，Rhodes & Tauber 2011）。
 
 已知限制：
-- 只有选择题检验带机器判定。自由作答的检验，只把"不知道"计入缺口，其余答案的判定写在老师的回复里，不会被统计。
-- 插件题目不计入。
+- 自由作答的判定依赖智能体调用 `grade_recall`；漏调时这道题不计入。
+- 插件题目不计入；练习会话不关闭缺口。
+- 到期复习的调度由闪卡插件（FSRS-6，按命题）负责，核心不另建记忆模型。
 
-## 5. 练习中的调整
+## 5. 学习者自己的判断（2026-11）
+
+学习者不只是被测量的对象，他自己的判断也是证据：
+
+- **展示计划时**，用 `ask_user_question` 问两件事：想掌握到多深（结论 / 推导 / 直觉，同时作为对计划的确认），以及哪些节点看起来难（多选，即学之前的难易度判断）。
+- **深度**决定每个节点要达到什么：结论只讲结论和它依赖的前提、检验"会用"；推导是原有标准；直觉在推导之外再给一个"为什么必然如此"的图景。每步一检验不变。
+- **"知道但想不起来"**（感觉知道，FOK）和"不知道"分开记录：前者先给最轻的提示再检验，提示无效才按普通缺口直接修复。
+- **收尾**对照他的判断和实际结果：把握度与正确率、事先标记的难点与实际卡住的地方、"想不起来"的次数，并说明他对自己理解的判断在哪里可靠、在哪里会误导他。
+- **交还决定**：本节课里他的判断一再被证明准确时，在自然的分叉处把决定交给他（先走哪个节点、要不要再看一个例题），只要不在未检验的步骤上搭建。
+
+**依据**：Nelson & Narens（1990）的元认知监控模型——学习判断（JOL）、知晓感判断（FOK）、难易度判断（EOL）与学习时间分配、策略选择构成监测—控制循环。这一节按该模型加入，具体参数和形式是工程选择，需要用实际数据检验。
+
+## 6. 自学会话（2026-11）
+
+第三种会话类型，训练学习者**自己**跑监测—控制循环（Nelson & Narens 1990）：
+
+- **学习者主导**：他拆解目标（智能体用 `plan_init` 原样画成他的图）、判断难易、决定投入和策略、决定何时切换或求助。
+- **智能体只做两件事**：他求助时**只回答所问**；在两个时刻要判断——开始一个子任务前问把握（能独立搞定 / 需要一点帮助 / 需要先有人讲 / 完全没头绪），他说学完时出一道检验题，把事前判断和结果并排给他看。
+- **教练式插话**只在决定可能让他吃亏时：挑容易的不挑重要的、死磕不换、自认为学完却没过、高把握答错、求助过早或一直不求助、拆解漏了依赖。一两句，然后把决定交还给他。
+- **跨会话的自我认知**不另建存储：`list_calibration` 从教学和自学记录里推导把握度与正确率的对照、高把握答错、"不知道"和"想不起来"（以及提示后能否唤回）。描述的是他的判断准不准，不是能力分。
+- 自学会话照常抽取知识图谱、照常记录缺口；没有摸底，阶段从规划开始。
+
+## 7. 练习中的调整
 
 - 成功率区间从"约 85%、瞄准边缘"改为 **80–95% 的经验区间**。"85% 规则"（Wilson 等 2019）的推导对象是机器学习中的二分类问题，不涉及人类记忆检索；而检索练习在初始成功率较高时收益最大。
 - 用到 R3（直接点名命题）及以上提示才完成的检索，不算成功：检索这一步已经交出去了。
+- 以上数值——70 / 30 的把握度界线（`src/core/open-gaps.ts` 的 `CONFIDENT_MISS`、`HESITANT_HIT`）、"连续两次干净通过"开始渐退、80–95% 成功率区间——都是**工程上的经验参数，不是认知科学定律**，有数据后再调。
 - 交错练习按**相似度**选搭配：在目标和容易混淆的近亲命题之间切换。交错练习的收益很依赖材料，类别越相似收益越大（Brunmair & Richter 2019）。
 
 ## 参考文献
@@ -86,6 +113,7 @@
 - Kalyuga (2007). Expertise reversal effect and its implications for learner-tailored instruction. *Educational Psychology Review*.
 - Karpicke & Roediger (2008). The critical importance of retrieval for learning. *Science*, 319, 966–968.
 - Kirschner, Sweller & Clark (2006). Why minimal guidance during instruction does not work. *Educational Psychologist*, 41(2), 75–86.
+- Nelson & Narens (1990). Metamemory: A theoretical framework and new findings. In G. H. Bower (Ed.), *The Psychology of Learning and Motivation*, 26, 125–173. Academic Press.
 - Pan & Carpenter (2023). Prequestioning and pretesting effects: A review of empirical research, theoretical perspectives, and implications for educational practice. *Educational Psychology Review*.
 - Rawson & Dunlosky (2022). Successive relearning: An underexplored but potent technique for obtaining and maintaining knowledge. *Current Directions in Psychological Science*.
 - Renkl & Atkinson (2003). Structuring the transition from example study to problem solving in cognitive skill acquisition: A cognitive load perspective. *Educational Psychologist*, 38, 15–22.

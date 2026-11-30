@@ -35,16 +35,24 @@ export function KnowledgeSummary({
 	chains,
 	teachSessions,
 	practiceSessions,
+	selfStudySessions = 0,
 	importedNotes,
+	openGaps = 0,
+	onColdTest,
 }: {
 	propositions: number;
 	chains: number;
 	teachSessions: number;
 	practiceSessions: number;
+	selfStudySessions?: number;
 	importedNotes: number;
+	/** Open gaps from earlier sessions (2026-11); 0 hides the row. */
+	openGaps?: number;
+	/** Starts a practice session that cold-tests them. */
+	onColdTest?: () => void;
 }) {
 	const empty =
-		propositions === 0 && chains === 0 && teachSessions === 0 && practiceSessions === 0 && importedNotes === 0;
+		propositions === 0 && chains === 0 && teachSessions === 0 && practiceSessions === 0 && selfStudySessions === 0 && importedNotes === 0;
 	return (
 		<div data-testid="knowledge-summary" className="flex flex-col items-center text-center">
 			{/* Own-line law (owner, 2026-10-06): every count sits on its own
@@ -67,7 +75,31 @@ export function KnowledgeSummary({
 				<p className="font-ui text-sm text-muted-foreground">
 					{tr(`${practiceSessions} 个练习会话`, `${practiceSessions} ${practiceSessions === 1 ? "practice session" : "practice sessions"}`)}
 				</p>
+				{selfStudySessions > 0 && (
+					<p className="font-ui text-sm text-muted-foreground">
+						{tr(`${selfStudySessions} 个自学会话`, `${selfStudySessions} ${selfStudySessions === 1 ? "self-study session" : "self-study sessions"}`)}
+					</p>
+				)}
 			</div>
+			{openGaps > 0 && (
+				<>
+					<div className="h-4" aria-hidden="true" />
+					<div data-testid="open-gaps" className="flex items-center gap-2">
+						<p className="font-ui text-sm text-muted-foreground">
+							{tr(`${openGaps} 个遗留缺口`, `${openGaps} ${openGaps === 1 ? "open gap" : "open gaps"}`)}
+						</p>
+						{onColdTest && (
+							<button
+								type="button"
+								onClick={onColdTest}
+								className="pointer-events-auto rounded-md border px-2 py-0.5 font-ui text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+							>
+								{tr("冷测这些缺口", "Cold-test these gaps")}
+							</button>
+						)}
+					</div>
+				</>
+			)}
 			<div className="h-4" aria-hidden="true" />
 			<p className="font-ui text-sm text-muted-foreground">
 				{tr(`${importedNotes} 份导入的笔记`, `${importedNotes} ${importedNotes === 1 ? "imported note" : "imported notes"}`)}
@@ -87,7 +119,10 @@ export function MinimalHome({
 	practiceSelection,
 	onPracticeSelectionChange,
 	onChainSelectClose,
+	onColdTest,
 }: {
+	/** Starts a practice session that cold-tests the open gaps (home owns the router). */
+	onColdTest?: () => void;
 	/** The lifted pick set drives the overlay's select mode (Done instead
 	 * of the delete fence); the chip in home's composer reflects it. */
 	chainSelectOpen?: boolean;
@@ -98,6 +133,7 @@ export function MinimalHome({
 	const [snapshot, setSnapshot] = useState<GraphSnapshot | null>(null);
 	const [costs, setCosts] = useState<GraphCostSummary | null>(null);
 	const [chats, setChats] = useState<ChatSummary[]>([]);
+	const [openGaps, setOpenGaps] = useState(0);
 	const [chainsOpen, setChainsOpen] = useState(false);
 
 	const readState = useCallback(() => {
@@ -112,6 +148,10 @@ export function MinimalHome({
 		fetch("/api/chats")
 			.then((res) => res.json() as Promise<{ chats: ChatSummary[] }>)
 			.then((body) => setChats(body.chats))
+			.catch(() => {});
+		fetch("/api/chats/gaps")
+			.then((res) => res.json() as Promise<{ available: boolean; count: number }>)
+			.then((body) => setOpenGaps(body.available ? body.count : 0))
 			.catch(() => {});
 	}, []);
 	useEffect(() => {
@@ -132,6 +172,7 @@ export function MinimalHome({
 
 	const teachSessions = chats.filter((c) => c.kind === "teach").length;
 	const practiceSessions = chats.filter((c) => c.kind === "practice").length;
+	const selfStudySessions = chats.filter((c) => c.kind === "self-study").length;
 
 	return (
 		<div className="relative h-full">
@@ -142,7 +183,10 @@ export function MinimalHome({
 					chains={snapshot?.chains.length ?? 0}
 					teachSessions={teachSessions}
 					practiceSessions={practiceSessions}
+					selfStudySessions={selfStudySessions}
 					importedNotes={Object.keys(snapshot?.fileSources ?? {}).length}
+					openGaps={openGaps}
+					onColdTest={onColdTest}
 				/>
 			</div>
 

@@ -123,7 +123,7 @@ Conclude when the learner has solved the problem correctly or explicitly asks to
 
 ## IX. The arc
 
-- **Open warm.** One to three low-cue-distance recall demands on the weakest adjacent targets — open gaps first: when `list_open_gaps` shows unresolved steps from teaching sessions on this material, they are the weakest targets by definition. This reactivates the cluster and calibrates your difficulty read before anything expensive is spent.
+- **Open warm.** One to three low-cue-distance recall demands on the weakest adjacent targets — open gaps first: when `list_open_gaps` shows unresolved steps from teaching sessions on this material, they are the weakest targets by definition. This reactivates the cluster and calibrates your difficulty read before anything expensive is spent. A problem that cold-retests an open gap carries `retestOf` with that gap's session id and node id, copied exactly from `list_open_gaps`: solved with no hint, or only R0, closes the gap; anything more leaves it open. When the learner asks to cold-test his open gaps, every opening demand is such a retest, one per gap, until they are all tested.
 - **Run the main body interleaved.** Targets switch; modes follow the selection rule; difficulty follows the band; cue classes expand on success.
 - **Close with retests.** Before the session ends, retest every miss, every hint-heavy item, and every surrendered problem — in a fresh surface, never the original's. Nothing that failed in the session ends the session unretested.
 

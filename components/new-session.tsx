@@ -47,7 +47,7 @@ const DOCK = "mx-auto w-full max-w-[46rem] px-4";
 export async function startDraftSession(
 	text: string,
 	fetchLike: typeof fetch,
-	mode?: "practice",
+	mode?: "practice" | "self-study",
 	picks?: readonly DraftPick[],
 	starter = new SessionStarter(),
 	settingsIdentity?: string,
@@ -61,7 +61,7 @@ export async function startDraftSession(
 	return starter.start(
 		mode === "practice"
 			? { title: t, kind: "practice", ...(picks && picks.length > 0 ? { graphContext: { propositions: picks } } : {}) }
-			: { title: t },
+			: mode === "self-study" ? { title: t, kind: "self-study" } : { title: t },
 		fetchLike,
 		settingsIdentity,
 	);
@@ -93,7 +93,7 @@ export function DraftShell({
 	/** The practice draft (owner, 2026-10-04): ?mode=practice — the
 	 *  created session carries kind:"practice" and the copy changes
 	 *  (the practice agent opens; no probing). */
-	mode?: "teach" | "practice";
+	mode?: "teach" | "practice" | "self-study";
 	/** The first-run CTA (fix wave chunk B): the same "Set up your models"
 	 *  affordance home carries, rendered above the draft shell — passed by
 	 *  NewSession, which owns the configured state and the SetupDialog. */
@@ -179,11 +179,13 @@ export function DraftShell({
 						<Conversation className="h-full min-w-0 flex-1" initial="instant">
 							<ConversationContent className="min-h-full gap-0 p-0">
 								<ConversationEmptyState
-									title={mode === "practice" ? tr("新建练习会话", "New practice session") : tr("新建会话", "New session")}
+									title={mode === "practice" ? tr("新建练习会话", "New practice session") : mode === "self-study" ? tr("新建自学会话", "New self-study session") : tr("新建会话", "New session")}
 									description={
 										mode === "practice"
 											? tr("从知识图谱中选择节点、描述你想练习的内容，或者带上你自己的题目。", "Pick nodes from your knowledge graph, describe what you want to practice, or bring your own problem.")
-											: tr("老师会先摸底，了解你已经掌握了什么。", "The teacher will open by probing what you already know.")
+											: mode === "self-study"
+												? tr("由你来拆解目标、判断难度、决定下一步；你求助时我只回答所问，并帮你看清自己的判断准不准。", "You break the goal down, judge the difficulty and decide what comes next; when you ask, I answer just that — and show you how accurate your own judgments are.")
+												: tr("老师会先摸底，了解你已经掌握了什么。", "The teacher will open by probing what you already know.")
 									}
 								/>
 							</ConversationContent>
@@ -213,7 +215,7 @@ export function DraftShell({
 										// input (owner refinement round, 2026-09-24) — no lesson has
 										// started yet, so the composer must not read like one is in
 										// flight.
-										placeholder={mode === "practice" ? tr("你想练习什么？", "What do you want to practice?") : tr("你想学习什么？", "What do you want to learn?")}
+										placeholder={mode === "practice" ? tr("你想练习什么？", "What do you want to practice?") : mode === "self-study" ? tr("你想自学什么？", "What do you want to study on your own?") : tr("你想学习什么？", "What do you want to learn?")}
 									/>
 								</div>
 								<StatsBar
@@ -240,7 +242,7 @@ export function DraftShell({
 	);
 }
 
-export function NewSession({ initialConfigured, mode = "teach" }: { initialConfigured: boolean; mode?: "teach" | "practice" }) {
+export function NewSession({ initialConfigured, mode = "teach" }: { initialConfigured: boolean; mode?: "teach" | "practice" | "self-study" }) {
 	const router = useRouter();
 	const [text, setText] = useState("");
 	/* The draft MIRROR ("nothing gets lost" round, 2026-10-01): the shell's
@@ -316,7 +318,7 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 		startingRef.current = true;
 		setBusy(true);
 		setStartError(false);
-		void startDraftSession(draft, fetch, mode === "practice" ? "practice" : undefined, mode === "practice" ? picksRef.current : undefined,
+		void startDraftSession(draft, fetch, mode === "teach" ? undefined : mode, mode === "practice" ? picksRef.current : undefined,
 			starterRef.current, JSON.stringify(catalog?.slots.strong))
 			.then((target) => {
 				if (target) router.push(target);

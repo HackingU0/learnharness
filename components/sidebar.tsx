@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { MenuShell } from "@/components/menu-shell";
 import { DeleteFolderDialog, DeleteSessionDialog, folderDeleteCopy, type DeleteDialogCopy } from "@/components/delete-session-dialog";
 import type { ChatDeleteMode, ThemeMode } from "@/src/core";
-import { DumbbellIcon, FolderPlusIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
+import { CompassIcon, DumbbellIcon, FolderPlusIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
 import { ActivitySection } from "@/components/activity-dock";
 import { CoverageMenuBlock } from "@/components/extraction-coverage";
 import { LhMark } from "@/components/lh-mark";
@@ -353,6 +353,9 @@ export function SessionRow({
 			{(chat.kind ?? "teach") === "practice" && (
 				<DumbbellIcon className="size-3.5 shrink-0 text-muted-foreground/70" aria-label={tr("练习会话", "Practice session")} />
 			)}
+			{chat.kind === "self-study" && (
+				<CompassIcon className="size-3.5 shrink-0 text-muted-foreground/70" aria-label={tr("自学会话", "Self-study session")} />
+			)}
 		</button>
 	);
 }
@@ -473,7 +476,8 @@ function SessionsSidebar() {
 	}, [searching, query, openFolders, setFolderOpen]);
 	const tree = useMemo(() => {
 		if (!chats) return null;
-		const include = kindFilter === "all" ? undefined : (c: ChatListItem) => (c.kind ?? "teach") === kindFilter;
+		// Self-study rides the Teach filter (a learning session, "teaching" to plugins too).
+		const include = kindFilter === "all" ? undefined : (c: ChatListItem) => (c.kind === "practice" ? "practice" : "teach") === kindFilter;
 		return buildSessionTree(chats, organization, { query, include });
 	}, [chats, kindFilter, organization, query]);
 	const rows = useMemo(() => tree && flattenSessionTree(tree, isFolderOpen), [tree, isFolderOpen]);
@@ -892,6 +896,17 @@ function SessionsSidebar() {
 						<DumbbellIcon className="size-3 shrink-0" />
 						<span className="min-w-0 truncate">{tr("练习", "Practice")}</span>
 						<span className="sr-only">{tr("新建练习会话", "create a new practice session")}</span>
+					</button>
+					<button
+						type="button"
+						data-testid="new-session-self-study"
+						title={tr("自学", "Self-study")}
+						onClick={() => router.push("/chat/new?mode=self-study")}
+						className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+					>
+						<CompassIcon className="size-3 shrink-0" />
+						<span className="min-w-0 truncate">{tr("自学", "Self-study")}</span>
+						<span className="sr-only">{tr("新建自学会话", "create a new self-study session")}</span>
 					</button>
 				</PluginSidebarActions>
 

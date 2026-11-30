@@ -6,6 +6,9 @@ import type { Usage } from "@earendil-works/pi-ai";
 import { PATHS } from "../../config.ts";
 import { APP_IDENTITY, piEngineFor, type PiEngine } from "./models.ts";
 import { effectivePromptSegments } from "./prompt-segments.ts";
+import type { PromptAgent } from "../core/prompt-segments.ts";
+import type { GraphStore } from "../core/ports.ts";
+import { calibrationTool, proberGraphTools } from "./tools/graph.ts";
 import {
 	askUserQuestionTool,
 	createProberTools,
@@ -61,7 +64,7 @@ export type AgentKind = "prober" | "teacher" | "practice";
  * New builtin names must join this catalog; actual turn tools are reserved too. */
 export const CONVERSATION_TOOL_NAMES = Object.freeze([
 	...QUESTION_TOOLS, ...TOGGLEABLE_TOOLS, "probe_done", "read", "ls", "find", "grep",
-	"plan_init", "list_sessions", "list_propositions", "list_open_gaps", "problem", "conclude", sendToUserTool.name,
+	"plan_init", "list_sessions", "list_propositions", "list_open_gaps", "list_calibration", "grade_recall", "problem", "conclude", sendToUserTool.name,
 ] as const);
 
 // P2 (2026-09-19): segment discovery + override resolution live in ONE
@@ -94,7 +97,7 @@ const TOOL_FRAGMENTS: Readonly<Record<string, (typeof TOGGLEABLE_TOOLS)[number]>
  *  through config paths, not request state — the store import carries no
  *  chat/job machinery. `toolToggles` (the Settings tool switches) leaves
  *  out the TOOL_FRAGMENTS of a tool switched off. */
-export function composeInstructions(kind: AgentKind, switches?: Record<string, boolean>, toolToggles?: EnabledTools): string {
+export function composeInstructions(kind: PromptAgent, switches?: Record<string, boolean>, toolToggles?: EnabledTools): string {
 	const segments = effectivePromptSegments(kind, switches ?? {}).filter((s) => {
 		const tool = TOOL_FRAGMENTS[s.path];
 		return tool === undefined || toolToggles?.[tool] !== false;
@@ -111,10 +114,11 @@ export function composeInstructions(kind: AgentKind, switches?: Record<string, b
 // FRESH per turn — an override file written while its switch is ON must
 // flip the next turn's composition, and a tool switched off drops its
 // fragments; the cache serves only the path with neither.
-const composedInstructions: Record<AgentKind, string> = {
+const composedInstructions: Record<PromptAgent, string> = {
 	prober: composeInstructions("prober"),
 	teacher: composeInstructions("teacher"),
 	practice: composeInstructions("practice"),
+	"self-study": composeInstructions("self-study"),
 };
 
 // Money channel (wave 4): the chat-handler passes a per-turn collector;
@@ -217,7 +221,7 @@ function makeQuestionStopper(kind: AgentKind) {
 }
 
 function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: AgentTool<any, any>[], nodeExists?: (nodeId: string) => boolean,
-	practice?: { gate: PracticeGate; graphNodes: PracticeToolContext["graphNodes"] }) {
+	practice?: { gate: PracticeGate; graphNodes: PracticeToolContext["graphNodes"] }, promptKind: PromptAgent = kind) {
 	// Practice never reaches the role fallback (the handler ALWAYS injects
 	// the session's conversation engine — practice rides the same
 	// conversation-spec resolution as teaching); the cast keeps AgentKind
@@ -227,8 +231,8 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 	const narrationGuard = narrationGuardApplies(kind, engine.model, opts.tools !== undefined);
 	const narrationHooks = narrationGuard ? makeNarrationGuard() : undefined;
 	const composedPrompt = opts.promptSwitches || opts.toolToggles
-		? composeInstructions(kind, opts.promptSwitches, opts.toolToggles)
-		: composedInstructions[kind]!;
+		? composeInstructions(promptKind, opts.promptSwitches, opts.toolToggles)
+		: composedInstructions[promptKind]!;
 	const builtinPrompt = narrationGuard ? `${composedPrompt}\n\n---\n\n${SEND_TO_USER_DELIVERY_RULE}` : composedPrompt;
 	// Bind native read and preserve the kind/model-aware Claude output gate
 	// before resolving additive plugins. Explicit registries remain caller-owned.
@@ -419,6 +423,23 @@ export function createPracticeAgent(ctx: PracticeToolContext, opts: AgentBuildOp
 	if (opts.tools !== undefined) return baseAgentOptions("practice", opts, Object.values(opts.tools));
 	const gate = createPracticeGate(ctx);
 	return baseAgentOptions("practice", opts, Object.values(practiceTools(ctx, gate, opts.toolToggles)), undefined, { gate, graphNodes: ctx.graphNodes });
+}
+
+/**
+ * The SELF-STUDY coach (2026-11): the learner drives — decomposes, judges,
+ * switches — and the agent answers what he asks and checks his judgments.
+ * Runtime-wise it IS a teacher (same tools, stopper, plugin view as
+ * "teacher"); only the prompt differs (prompts/self-study/), plus the map
+ * readers so it can open with his calibration and open gaps.
+ */
+export function createSelfStudyAgent(ctx: TeacherToolContext & { graph?: { graphStore: GraphStore } }, opts: AgentBuildOptions = {}) {
+	const tools = opts.tools ?? {
+		...createTeacherTools(ctx, opts.toolToggles),
+		...(ctx.graph ? { ...proberGraphTools({ chatStore: ctx.chatStore, graphStore: ctx.graph.graphStore, chatId: ctx.chatId }), list_calibration: calibrationTool(ctx.chatStore) } : {}),
+	};
+	return baseAgentOptions("teacher", opts, Object.values(tools),
+		nodeId => ctx.chatStore.getChat(ctx.chatId)?.tree?.nodes.some(node => node.id === nodeId) ?? false,
+		undefined, "self-study");
 }
 
 export type ProberAgent = ReturnType<typeof createProberAgent>;

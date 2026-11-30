@@ -22,7 +22,7 @@
 | `plugin-question-answer` | JSON `answer`、`answerImages`、`thinking`、`readingThinking` |
 | `plugin-problem-submission` | JSON `submission`、`submissionImages`、`thinking` |
 
-`PluginBuiltinSubmissionAnswer` 包含可选的 `dontKnow`、稳定的选项 `values`（不是显示序号）、`other`、`text`、`confidence`，以及 `images`。思考保持独立。正确性、承诺、时间戳、身份标识、问题快照和原生结果封装永远不是可变的学习者输入。保留有限 JSON/原始字符串，不做类型强制转换、去除首尾空白或按真值过滤。
+`PluginBuiltinSubmissionAnswer` 包含可选的 `dontKnow`、`fok`（仅小测，且必须与 `dontKnow: true` 同时出现：知道但想不起来）、稳定的选项 `values`（不是显示序号）、`other`、`text`、`confidence`，以及 `images`。思考保持独立。正确性、承诺、时间戳、身份标识、问题快照和原生结果封装永远不是可变的学习者输入。保留有限 JSON/原始字符串，不做类型强制转换、去除首尾空白或按真值过滤。
 
 ## 3. 目标与上下文
 

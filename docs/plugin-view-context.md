@@ -70,7 +70,7 @@ ctx.placeAction({
 - **`text`**：现有的普通内容目标。保留的草稿是 `view.composer.text`。
 - **`answer`**：原生的面向学习者的 `question`，带有实际显示的/打乱后的选项顺序、Markdown 上下文、
   适用的选项说明、确切的出现位置以及可选的 `questionType`。另加 `expanded`、`revealed`、`available` 和 `draft`。
-  `PluginNativeQuestionViewDraft` 包含 `dontKnow`、稳定的已选 `values`、`otherSelected`、`other`、`text`、
+  `PluginNativeQuestionViewDraft` 包含 `dontKnow`、`fok`（可选：小测上与 `dontKnow` 同时出现，表示知道但想不起来）、稳定的已选 `values`、`otherSelected`、`other`、`text`、
   `thinking`、`readingThinking`，以及可选的、按显示值给出的数字 `confidence`。即使“其他”行未被选中，
   其文本也会保留。这些值是原始草稿，而不是规范化/已评分的答案封装；空白不会被裁剪。
 - **`thinking`**：现有的原生练习目标/题述以及确切的出现位置，另加 `expanded` 和 `draft.thinking`。

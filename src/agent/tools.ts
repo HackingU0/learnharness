@@ -4,10 +4,10 @@ import { invalidInputResult, questionResult, serverExecute } from "./tool-execut
 import {
 	askInputSchema,
 	askOptionProblems,
-	explainInputBase,
 	explainInputObject,
 	explainInputProblems,
 	parseOptionsIfString,
+	probeExplainInputSchema,
 	probeQuizInputSchema,
 	quizInputObject,
 	quizInputProblems,
@@ -246,11 +246,11 @@ export function teachExplainToolFor(
  *  probe call shape into teaching. Old probe-phase records keep the
  *  `explain` name and parse identically (the display seam accepts
  *  both). */
-export const probeExplainTool: AgentTool<typeof explainInputBase> = {
+export const probeExplainTool: AgentTool<typeof probeExplainInputSchema> = {
 	name: "recall",
 	label: "recall",
 	description: explainDescription("recall", false),
-	parameters: explainInputBase,
+	parameters: probeExplainInputSchema,
 	prepareArguments: prepareQuestionArguments,
 	executionMode: "sequential",
 	execute: async (_toolCallId, input) => {
@@ -258,6 +258,25 @@ export const probeExplainTool: AgentTool<typeof explainInputBase> = {
 		if (problems.length > 0) return invalidInputResult("recall", problems);
 		return questionResult();
 	},
+};
+
+/** The free-recall verdict (2026-11): the model grades a free-text answer
+ *  in prose, and this one call records the verdict so open-gaps.ts can
+ *  count it. It grades the MOST RECENT ungraded explain/recall answer —
+ *  no ids to copy, nothing to get wrong. */
+const gradeRecallInput = Type.Object({
+	correct: Type.Boolean({ description: "true = his answer matches your committed answer, reasoning included; false = it does not." }),
+});
+export const gradeRecallTool: AgentTool<typeof gradeRecallInput> = {
+	name: "grade_recall",
+	label: "grade_recall",
+	description:
+		"Record your verdict on the learner's most recent free-text (explain/recall) answer, graded strictly against your " +
+		"committed answer. Call it once per answer, right after reading it, before you reply. A partly right answer whose " +
+		"reasoning is wrong is false.",
+	parameters: gradeRecallInput,
+	executionMode: "sequential",
+	execute: serverExecute("grade_recall", gradeRecallInput, ({ correct }) => `Verdict recorded: ${correct ? "correct" : "incorrect"}.`),
 };
 
 /** The prober's registry context: the probe's own needs (probe_done —
@@ -310,7 +329,7 @@ export function createProberTools(
 	// differently-typed literals makes the whole object's type a union —
 	// unusable as Record<string, AgentTool<any>> downstream).
 	const quizzing: Record<string, AgentTool<any>> =
-		mechanics === "free" ? { recall: probeExplainTool } : { probe: probeQuizTool };
+		mechanics === "free" ? { recall: probeExplainTool, grade_recall: gradeRecallTool } : { probe: probeQuizTool };
 	// healToolRecord (owner, 2026-10-09 — the whitehead generalization):
 	// the standard argument heal over the WHOLE registry — every tool,
 	// not just the one the latest wobble incident landed on.
@@ -442,7 +461,7 @@ export function createTeacherTools(
 	// Same widening as the prober's (see above) — the conditional spread of
 	// two differently-typed literals collapses into an unusable union type.
 	const quizzing: Record<string, AgentTool<any>> =
-		mechanics === "free" ? { explain: teachExplainToolFor(ctx) } : { quiz: teachQuizToolFor(ctx) };
+		mechanics === "free" ? { explain: teachExplainToolFor(ctx), grade_recall: gradeRecallTool } : { quiz: teachQuizToolFor(ctx) };
 	// healToolRecord — same standard as the prober's registry (above).
 	return healToolRecord(
 		filterEnabledTools(

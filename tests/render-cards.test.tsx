@@ -78,6 +78,22 @@ function renderDock(props: {
 	);
 }
 
+describe("quiz non-answers: I don't know / can't recall (FOK, 2026-11)", () => {
+	it("a quiz renders both trailing rows after the options; a restored FOK draft presses only the second", () => {
+		const draft = { selection: { selected: new Set<number>(), otherSelected: false, dontKnow: true, fok: true }, thinking: "", other: "", text: "", confidenceIndex: 2 };
+		const html = renderToStaticMarkup(<QuestionDock toolName="quiz" toolCallId="q1" input={quizInput} expanded onExpand={() => {}} onSubmit={() => {}} initialDraft={draft} />);
+		const n = quizInput.options.length;
+		assert.match(html, new RegExp(`data-kbdrow="${n}" aria-pressed="false"[^>]*>.*?(我不知道|I don&#x27;t know)`, "s"));
+		assert.match(html, new RegExp(`data-kbdrow="${n + 1}" aria-pressed="true"[^>]*>.*?(想不起来|can&#x27;t recall it)`, "s"));
+	});
+
+	it("an ask still has a single trailing row (Other), no non-answers", () => {
+		const html = renderToStaticMarkup(<QuestionDock toolName="ask_user_question" toolCallId="a1" input={{ question: "Fixture?", options: [{ label: "One" }, { label: "Two" }] }} expanded onExpand={() => {}} onSubmit={() => {}} />);
+		assert.ok(!html.includes("can&#x27;t recall") && !html.includes("想不起来"));
+		assert.ok(!html.includes('data-kbdrow="3"'));
+	});
+});
+
 describe("question submission draft restoration", () => {
 	const draft = {
 		selection: { selected: new Set([0]), otherSelected: true, dontKnow: false },

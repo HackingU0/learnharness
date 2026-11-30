@@ -95,6 +95,7 @@ function toolResultBody(result: ToolResultMessage, ctx?: MarkdownContext): { hea
 				questionText: string;
 				correct: boolean;
 				dontKnow: boolean;
+				fok: boolean;
 				note: string;
 				text: string;
 				answers: string[];
@@ -120,7 +121,7 @@ function toolResultBody(result: ToolResultMessage, ctx?: MarkdownContext): { hea
 		const question = typeof out?.questionText === "string" && out.questionText ? out.questionText : "(no question text)";
 		const body = [`**Q:** ${question}`];
 		if (out?.dismissed === true) body.push("The learner skipped this check.");
-		else if (out?.dontKnow === true) body.push("The learner did not know.");
+		else if (out?.dontKnow === true) body.push(out.fok === true ? "The learner felt they knew it but could not recall it." : "The learner did not know.");
 		else if (out?.correct === true) body.push("The learner answered correctly.");
 		else if (out?.correct === false) body.push("The learner answered incorrectly.");
 		else if (typeof out?.text === "string" && out.text.trim()) body.push(`The learner answered in his own words: ${out.text.trim()}`);

@@ -36,7 +36,7 @@ Each `chats/*.json` file is an object with:
 | --- | --- |
 | `id`, `title` | Stable session identity and user-visible name |
 | `createdAt`, `updatedAt` | ISO date strings for the session, not a date for every idea |
-| `kind` | `teach` or `practice`; absent means `teach` |
+| `kind` | `teach`, `practice` or `self-study`; absent means `teach` |
 | `version` | Format stamp; absent means v1 |
 | `messages` | Complete stored chronological history, including custom app markers |
 | `tree` | Optional session plan: nodes, prerequisite edges, revision number |
@@ -95,6 +95,8 @@ Question tools include `ask_user_question`, `probe`, `quiz`, `recall`, and `expl
 Probe/quiz are multiple-choice checks; recall/explain use a teacher-committed answer
 and the learner's own words. Ask questions clarify goals/preferences and are not
 graded quizzes. Older records can use older tool names or lack newer type fields.
+A probe/recall call may carry `retestOf: {chatId, nodeId}`: a cold retest of a gap left
+open in that earlier session.
 
 A question's learner response is a separate `toolResult` message. Prefer its
 **`details`** payload: `content[*].text` deliberately omits material already in
@@ -113,6 +115,7 @@ Important answer-detail fields:
 | `answers` | Selected `{label, value, index}` tuples; index is 1-based **display order** |
 | `text`, `other` | Free-text response or ask's Other answer |
 | `dontKnow`, `dismissed` | Explicit don't-know or skipped state |
+| `fok` | With `dontKnow` on a quiz: "I know it, but can't recall it" (feeling of knowing) |
 | `thinking` | Learner reasoning about the question |
 | `note` | Legacy name for that same channel; use `thinking ?? note` |
 | `readingThinking` | Separate learner thinking while reading the teaching |
@@ -129,7 +132,9 @@ left untouched or chosen deliberately.
 
 Retain incorrect responses, failed attempts, skipped questions, and don't-know;
 they are evidence, not noise to clean up. Do not invent a numeric grade for a
-recall/explain response: the teacher's subsequent prose is its interpretation.
+recall/explain response: the teacher's subsequent prose is its interpretation. Newer
+records may follow it with a `grade_recall` call whose `correct` boolean is the
+teacher's recorded verdict on the most recent ungraded recall/explain answer.
 
 ### Practice and custom markers
 

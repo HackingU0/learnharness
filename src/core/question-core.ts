@@ -274,7 +274,25 @@ export const quizInputObject = Type.Object({
  *  teacher, so nothing invites misuse). Structurally identical to
  *  quizInputBase (the old superRefine never reached the wire — it ran at
  *  the call boundary, where quizInputProblems runs now). */
-export const probeQuizInputSchema = quizInputBase;
+export const probeQuizInputSchema = Type.Object({ ...quizInputBase.properties, retestOf: Type.Optional(retestOfField()) });
+
+/** The cold-retest link (2026-11): a probe-phase question that retests an
+ *  open gap from an earlier session names it, so a clean pass here can
+ *  close it there (open-gaps.ts). A function, not a shared constant: each
+ *  schema gets its own TypeBox node.
+ *  ponytail: trails the schema, where models drop metadata most (the
+ *  2026-10-09 drops); a dropped link only leaves a gap open longer. Move it
+ *  first if gaps visibly fail to close after cold passes. */
+export function retestOfField() {
+	return Type.Object(
+		{ chatId: Type.String(), nodeId: Type.String() },
+		{
+			description:
+				"Set ONLY when this question cold-retests an open gap from list_open_gaps: copy that gap's session id and " +
+				"node id exactly. A clean pass here is what closes the gap. Omit for every other question.",
+		},
+	);
+}
 
 /** The DISPLAY parse for persisted quiz calls (tool-parts.ts): the base
  *  + `type` as an OPTIONAL plain string (old records carry none, and
@@ -316,8 +334,9 @@ export const explainInputBase = Type.Object({
 	),
 });
 
-/** The TEACH-side explain object: base + the plan-position field (same
- *  semantics as the quiz's nodeId — the seam recognizes BOTH tools). */
+/** The PROBE-side recall declaration: the base + the cold-retest link. */
+export const probeExplainInputSchema = Type.Object({ ...explainInputBase.properties, retestOf: Type.Optional(retestOfField()) });
+
 /** The TEACH-side explain object: base + the teaching-cycle role field
  *  and the plan-position field (same semantics as the quiz's — the seam
  *  recognizes BOTH tools). The required pair leads the property order,
@@ -392,7 +411,7 @@ export const askInputSchema = Type.Object({
 export type QuizToolInput = Static<typeof quizInputObject>;
 export type AskToolInput = Static<typeof askInputSchema>;
 export type ExplainToolInput = Static<typeof explainInputObject>;
-export type ProbeExplainToolInput = Static<typeof explainInputBase>;
+export type ProbeExplainToolInput = Static<typeof probeExplainInputSchema>;
 
 
 /** A real selected answer, in the order the options were displayed. */
@@ -451,6 +470,9 @@ export interface QuestionAnswerData {
 	options?: { index: number; label: string }[]; // snapshot for rendering
 	optionOrder?: OptionOrder; // snapshot; absent on older or unlettered answers
 	dontKnow: boolean;
+	/** quiz only, with dontKnow (2026-11): "I think I know it but can't
+	 *  recall it" — a feeling of knowing, not a blank. Absent otherwise. */
+	fok?: boolean;
 	answers: OptionAnswer[];
 	other?: string; // ask: "Other" free text
 	text?: string; // ask/explain: text-mode answer
@@ -489,6 +511,7 @@ export interface ClientQuestion {
 /** What the server passes to the bridge when the learner answers. */
 export interface AnswerRequest {
 	dontKnow?: boolean;
+	fok?: boolean; // quiz only, with dontKnow: feels known, can't recall
 	values?: string[]; // option values
 	other?: string; // ask "Other"
 	text?: string; // ask text-mode
@@ -512,6 +535,8 @@ export interface DockSelection {
 	selected: Set<number>;
 	otherSelected: boolean;
 	dontKnow: boolean;
+	/** The "can't recall" variant of dontKnow; meaningful only with it. */
+	fok?: boolean;
 }
 
 export const emptyDockSelection = (): DockSelection => ({ selected: new Set(), otherSelected: false, dontKnow: false });
@@ -752,6 +777,7 @@ export function buildAnswer(qd: QuestionData, req: AnswerRequest, tool?: string)
 		options: qd.options.map((o, i) => ({ index: i + 1, label: o.label })),
 		...(qd.optionOrder ? { optionOrder: qd.optionOrder } : {}),
 		dontKnow: req.dontKnow === true,
+		...(qd.kind === "quiz" && req.dontKnow === true && req.fok === true ? { fok: true } : {}),
 		answers: [],
 		thinking: req.thinking?.trim() || undefined,
 		readingThinking: req.readingThinking?.trim() || undefined,
@@ -819,6 +845,7 @@ export function compactAnswerForModel(ad: QuestionAnswerData): Record<string, un
 	if (ad.dismissed) return { kind: ad.kind, dismissed: true };
 	const out: Record<string, unknown> = { kind: ad.kind };
 	if (ad.dontKnow) out.dontKnow = true;
+	if (ad.fok) out.feelingOfKnowing = true;
 	// Array.isArray: the seam is called with `unknown` answers (test
 	// fixtures, foreign records) — degrade to omission, never crash.
 	if (ad.optionOrder) out.optionOrder = ad.optionOrder;

@@ -179,7 +179,7 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answe
 				{label}
 				{isQuiz &&
 					(answer.dontKnow ? (
-						<StatusBadge text={tr("不知道", "didn't know")} />
+						<StatusBadge text={answer.fok ? tr("想不起来", "couldn't recall") : tr("不知道", "didn't know")} />
 					) : answer.correct ? (
 						<StatusBadge text={tr("正确", "correct")} color="var(--lh-success)" />
 					) : (
@@ -283,7 +283,7 @@ export function AnsweredCard({ answer: savedAnswer, input, toolCallId }: { answe
 				</div>
 			)}
 			{answer.dontKnow && isQuiz && (
-				<div className="mt-2 text-sm text-muted-foreground">{tr("回答了“我不知道”。", "Answered “I don't know”.")}</div>
+				<div className="mt-2 text-sm text-muted-foreground">{answer.fok ? tr("回答了“我知道，但想不起来”。", "Answered “I know it, but can't recall it”.") : tr("回答了“我不知道”。", "Answered “I don't know”.")}</div>
 			)}
 			</div>
 			</div>

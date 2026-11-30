@@ -87,6 +87,7 @@ Public SDK type, exported as `PluginNativeQuestionViewDraft`. Import with `impor
 ```ts
 export interface PluginNativeQuestionViewDraft {
     readonly dontKnow: boolean;
+    readonly fok?: boolean;
     readonly values: readonly string[];
     readonly otherSelected: boolean;
     readonly other: string;
@@ -100,6 +101,7 @@ export interface PluginNativeQuestionViewDraft {
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
 - [dontKnow](#pluginnativequestionviewdraft-dontknow)
+- [fok](#pluginnativequestionviewdraft-fok)
 - [values](#pluginnativequestionviewdraft-values)
 - [otherSelected](#pluginnativequestionviewdraft-otherselected)
 - [other](#pluginnativequestionviewdraft-other)
@@ -112,6 +114,14 @@ export interface PluginNativeQuestionViewDraft {
 
 ```ts
 readonly dontKnow: boolean;
+```
+
+### PluginNativeQuestionViewDraft fok
+
+With dontKnow on a quiz: "I know it, but can't recall it" (2026-11).
+
+```ts
+readonly fok?: boolean;
 ```
 
 ### PluginNativeQuestionViewDraft values

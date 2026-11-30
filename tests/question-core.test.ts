@@ -70,7 +70,7 @@ describe("the schema's argument order (reasoning before the pick)", () => {
 			);
 			assert.deepEqual(keys, schema === quizInputSchema
 				? ["type", "nodeId", "question", "options", "multiSelect", "explanation", "correctAnswer", "details"]
-				: ["question", "options", "multiSelect", "explanation", "correctAnswer", "details"]);
+				: ["question", "options", "multiSelect", "explanation", "correctAnswer", "details", "retestOf"]);
 		}
 	});
 });
@@ -817,5 +817,18 @@ describe("the quiz role field (predict | check)", () => {
 	it("the display parse KEEPS the role: quizDisplayInputSchema retains type where the base strips it", () => {
 		const cleaned = Value.Clean(quizDisplayInputSchema, { ...valid }) as Record<string, unknown>;
 		assert.equal(cleaned.type, "check", "role survives the display parse (the dock gates collapse + labels on it)");
+	});
+});
+
+describe("feeling of knowing (FOK, 2026-11)", () => {
+	it("rides only on a quiz dontKnow, reaches the model, and round-trips the submission validator", async () => {
+		const { validatePluginBuiltinSubmissionAnswer } = await import("../src/core/plugin-submissions.ts");
+		const fok = buildAnswer(quizData(), { dontKnow: true, fok: true });
+		assert.equal(fok.fok, true);
+		assert.equal(compactAnswerForModel(fok).feelingOfKnowing, true);
+		assert.equal(buildAnswer(quizData(), { fok: true, values: ["mercury"] }).fok, undefined, "no fok without dontKnow");
+		assert.equal(buildAnswer(quizData({ kind: "ask" }), { dontKnow: true, fok: true }).fok, undefined, "quiz only");
+		assert.deepEqual(validatePluginBuiltinSubmissionAnswer(quizData(), { dontKnow: true, fok: true, images: [] }), { dontKnow: true, fok: true });
+		assert.throws(() => validatePluginBuiltinSubmissionAnswer(quizData(), { fok: true, values: ["mercury"], images: [] }), /fok/);
 	});
 });

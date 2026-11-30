@@ -18,7 +18,7 @@ from typing import Any
 from _data import DataError, add_common_arguments, data_root, print_json, read_chat, safe_path
 
 QUESTION_TOOLS = {"quiz", "probe", "ask_user_question", "explain", "recall"}
-LEARNING_TOOLS = QUESTION_TOOLS | {"problem", "conclude", "probe_done", "plan_init", "research", "pdf", "visual", "demo"}
+LEARNING_TOOLS = QUESTION_TOOLS | {"problem", "conclude", "probe_done", "plan_init", "grade_recall", "research", "pdf", "visual", "demo"}
 OPERATION_TOOLS = {
     "read", "ls", "grep", "find", "bash", "write", "edit", "list_sessions",
     "list_propositions", "get_session", "get_proposition", "search", "web_search", "web_fetch",
@@ -235,6 +235,8 @@ LABELS = {
     "statement": "Problem statement", "options": "Options (source order/indexes, not re-shuffled)",
     "answers": "Learner answers (stored display labels/indexes)", "text": "Text",
     "other": "Learner Other answer", "dontKnow": "Learner don't know",
+    "fok": "Learner knows it but can't recall it (with dontKnow)",
+    "retestOf": "Cold retest of an earlier session's gap (chatId, nodeId)",
     "dismissed": "Skipped/dismissed", "confidence": "Learner confidence (raw 0–100)",
     "thinking": "Learner thinking on the question", "note": "Learner note (legacy thinking)",
     "readingThinking": "Learner thinking while reading (separate channel)",

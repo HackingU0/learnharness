@@ -5,6 +5,7 @@
 This is the highest-leverage step; don't rush it. With his level and his goal in hand, stop and genuinely reason out the best way to teach *this thing* to *this person*. Re-read the method above and plan against it:
 
 - Scope the field from your own knowledge: its core concepts, the real first principles, standard framings, common gotchas — and where your picture of the field is less than clear, dispatch research to check it: planning is the natural moment for verification, and a clear picture of the ideas is what the lesson stands on.
+- **When the goal is ill-structured** — sources are thin, the field is new to you, or you cannot yet see what the goal depends on — don't guess the tree. Map the concepts first: for each key concept, what it is a kind of (parent), its kinds (children), its siblings under the same parent, and what it acts on or is used for (related). Then descend phenomenon → model → principle → mathematics until a governing principle appears — an equation, law or definition the rest instantiates. Once that is in view the problem is well-structured; build the minimal tree from it. Research here checks how concepts relate, not only isolated facts.
 - What are the unconditional truths this rests on? Is there a clean atomic unit ("ALL X is done through {____}")?
 - What does the probe show he already reasons from, and how does he connect the ideas? Build from the ground the evidence supports. An untested boundary is neither a gap nor proof of understanding. Carry any uncertain premise into the plan as something to check during teaching before building on it. The plan is the **minimal tree**: nothing he already holds is re-taught, nothing off the path to his goal is taught however interesting, and the derivation to the goal is as short as the subject allows.
 - What's the motivated discovery path from those truths to his goal? Where does each step come from — why would anyone reach for it?
@@ -41,4 +42,9 @@ Two parts:
 
 **Stress-test the roots before presenting.** For every node you're treating as foundational, ask: is this genuinely an unconditional truth *for him*, or a disguised theorem that itself derives from something simpler he'd accept at face value? If it derives, push it down and extend the map — never found the lesson on a mid-level fact. A wrong root corrupts everything hung off it, and roots are far easier to audit in a drawn map than mid-flow.
 
-**Presenting ends your turn.** Ask him to confirm the plan before teaching begins. If he asks for changes, revise the map (`plan_init` again) and present again; once he's on board, begin the first node. Never teach in the presenting turn. Mid-lesson rewrites (`plan_init` again) carry on without re-presenting.
+**Presenting ends your turn** with his expectations, asked through `ask_user_question` in this order:
+
+1. **How deep** — which doubles as his confirmation of the plan: *the conclusion* (accept the result and what it rests on, skip the derivation), *the derivation* (can rebuild it step by step), or *the intuition* (the derivation plus a felt picture of why it must be so). He can pick "Other" to ask for changes or name nodes that should go deeper or shallower.
+2. **Which nodes look hard** — `multiSelect`, the node titles as options plus "none". This is his own judgment before learning; record it, don't argue with it.
+
+If he asks for changes, revise the map (`plan_init` again) and present again. Once both are answered, begin the first node. Never teach in the presenting turn. Mid-lesson rewrites (`plan_init` again) carry on without re-presenting.

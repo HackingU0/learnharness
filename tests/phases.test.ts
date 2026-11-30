@@ -229,3 +229,9 @@ test("phaseAt3 + phaseAt3Lh: a tagged explain CALL is the plan→teach seam too"
 		"the two folds agree on the explain mechanic",
 	);
 });
+
+test("self-study (2026-11) has no probe: starting at plan, the first tagged check starts teaching", () => {
+	const tagged = assistantQuizCall({ question: "q", nodeId: "gravity-basics", correctAnswer: "a" });
+	assert.equal(phaseAt3Lh([], undefined, "plan"), "plan");
+	assert.equal(phaseAt3Lh([tagged], undefined, "plan"), "teach");
+});

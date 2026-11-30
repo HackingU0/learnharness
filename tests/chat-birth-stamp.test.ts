@@ -106,3 +106,17 @@ describe("POST /api/chats — the birth stamp", () => {
 		assert.equal(secondRecord.settings?.model?.id, "gpt-6-luna");
 	});
 });
+
+describe("POST /api/chats — self-study kind (2026-11)", () => {
+	it("records kind self-study; an unknown kind reads as teach", async () => {
+		const make = async (kind: string) => {
+			const res = await POST(new Request("http://test/api/chats", {
+				method: "POST", headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ title: "study", kind }),
+			}));
+			return chatStore.getChat(((await res.json()) as { id: string }).id);
+		};
+		assert.equal((await make("self-study"))?.kind, "self-study");
+		assert.equal((await make("nonsense"))?.kind, undefined);
+	});
+});

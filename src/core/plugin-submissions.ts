@@ -32,6 +32,7 @@ export interface PluginProblemSubmissionImages {
 }
 export interface PluginBuiltinSubmissionAnswer {
 	readonly dontKnow?: boolean;
+	readonly fok?: boolean;
 	readonly values?: readonly string[];
 	readonly other?: string;
 	readonly text?: string;
@@ -140,8 +141,9 @@ export function preparePluginProblemSubmissionImages(value: unknown): PluginProb
 }
 function builtinAnswer(value: unknown): PluginBuiltinSubmissionAnswer {
 	const item = object(value);
-	keys(item, ["dontKnow", "values", "other", "text", "confidence", "images"], ["images"]);
+	keys(item, ["dontKnow", "fok", "values", "other", "text", "confidence", "images"], ["images"]);
 	if (Object.hasOwn(item, "dontKnow") && typeof item.dontKnow !== "boolean") throw new Error(tr("dontKnow 必须是布尔值", "dontKnow must be boolean"));
+	if (Object.hasOwn(item, "fok") && typeof item.fok !== "boolean") throw new Error(tr("fok 必须是布尔值", "fok must be boolean"));
 	if (Object.hasOwn(item, "values") && (!Array.isArray(item.values) || item.values.some(value => typeof value !== "string"))) throw new Error(tr("答案的 values 必须是字符串", "Answer values must be strings"));
 	for (const key of ["other", "text"] as const) if (Object.hasOwn(item, key) && typeof item[key] !== "string") throw new Error(tr(`答案的 ${key} 必须是字符串`, `Answer ${key} must be a string`));
 	if (Object.hasOwn(item, "confidence") && (typeof item.confidence !== "number" || !Number.isFinite(item.confidence))) throw new Error(tr("答案的把握度必须是有限数值", "Answer confidence must be finite"));
@@ -173,6 +175,7 @@ export function validatePluginBuiltinSubmissionAnswer(question: QuestionData, an
 	const raw = builtinAnswer(object(clonePluginQuestionJson(answer)));
 	const values = raw.values ?? [], other = raw.other?.trim() ?? "", text = raw.text?.trim() ?? "";
 	if (new Set(values).size !== values.length || values.some(value => !question.options.some(option => option.value === value))) throw new Error(tr("答案包含重复或未知的选项值", "Answer contains duplicate or unknown option values"));
+	if (raw.fok === true && (question.kind !== "quiz" || raw.dontKnow !== true)) throw new Error(tr("fok 只能与小测的 dontKnow 同时使用", "fok requires dontKnow on a quiz answer"));
 	if (raw.confidence !== undefined && question.kind !== "quiz") throw new Error(tr("把握度仅适用于小测答案", "Confidence is only applicable to quiz answers"));
 	if (question.mode === "text") {
 		if (values.length || other || raw.dontKnow === true) throw new Error(tr("选项字段不适用于文本答案", "Selection fields are not applicable to text answers"));
@@ -187,6 +190,7 @@ export function validatePluginBuiltinSubmissionAnswer(question: QuestionData, an
 	// drops it there, and owns rounding/clamping for real quiz selections.
 	return {
 		...(raw.dontKnow !== undefined ? { dontKnow: raw.dontKnow } : {}),
+		...(raw.fok !== undefined ? { fok: raw.fok } : {}),
 		...(raw.values !== undefined ? { values: [...raw.values] } : {}),
 		...(raw.other !== undefined ? { other: raw.other } : {}),
 		...(raw.text !== undefined ? { text: raw.text } : {}),

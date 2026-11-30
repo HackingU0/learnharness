@@ -102,7 +102,7 @@ Practice uses the adaptive-practice agent without teaching extraction or
 graph writes. Reading an absent kind does not require a record migration.
 
 ```ts
-export type ChatKind = "teach" | "practice";
+export type ChatKind = "teach" | "practice" | "self-study";
 ```
 
 ## ChatListItem

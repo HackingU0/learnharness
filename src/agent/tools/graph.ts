@@ -4,7 +4,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { serverExecute } from "../tool-execute.ts";
 import { getGraph, graphSessionIndex, graphSessionPropositions } from "../../core/graph.ts";
 import type { ChatStore, GraphStore } from "../../core/ports.ts";
-import { formatOpenGaps, openGaps } from "../../core/open-gaps.ts";
+import { calibrationFromStore, formatCalibration, formatOpenGaps, openGapsFromStore } from "../../core/open-gaps.ts";
 import { createPropositionCandidateSearch, propositionCandidateBatch, type CandidateBatch, type CandidateProposition, type CandidateRequest } from "../../core/proposition-candidates.ts";
 
 /**
@@ -84,18 +84,30 @@ export function proberGraphTools(ctx: GraphToolContext): Record<string, AgentToo
 			name: "list_open_gaps",
 			label: "list_open_gaps",
 			description:
-				"List what earlier TEACHING sessions left unresolved, most recent first: per plan node, the last graded check was missed, " +
-				"missed at high confidence, answered \"I don't know\", or answered correctly but hesitantly — and no later clean pass closed it. " +
-				"Each line carries the node, the status, the confidence, the date, and the last check's question. " +
+				"List what earlier TEACHING sessions left unresolved, most recent first: per plan node, the last graded check that did not pass " +
+				"cleanly — missed, missed at high confidence, \"I don't know\", \"I know it but can't recall it\", or correct but hesitant. " +
+				"A pass in that same session does not close it; only a clean cold retest in a later session (a question carrying retestOf) does. " +
+				"Each line carries the session id, the node id, the status, the confidence, the date, and the last such check's question. " +
 				"Use it to test the gaps this session's goal depends on COLD (no hints, fresh surface) before building on them; ignore gaps on unrelated strands.",
 			parameters: listSessionsInput,
 			execute: serverExecute("list_open_gaps", listSessionsInput, async (): Promise<string> => {
-				// ponytail: reads the 40 most recent teaching records per call; an index if libraries grow huge.
-				const recent = ctx.chatStore.listChats().filter((c) => c.kind !== "practice").slice(0, 40);
-				const records = recent.map((c) => ctx.chatStore.getChat(c.id)).filter((r): r is NonNullable<typeof r> => r !== null);
-				return formatOpenGaps(openGaps(records, { excludeChatId: ctx.chatId, limit: 8 }));
+				return formatOpenGaps(openGapsFromStore(ctx.chatStore, { excludeChatId: ctx.chatId }));
 			}),
 		},
+	};
+}
+
+/** Self-study only (2026-11): how his past judgments matched his results. */
+export function calibrationTool(chatStore: Pick<ChatStore, "listChats" | "getChat">): AgentTool<any> {
+	return {
+		name: "list_calibration",
+		label: "list_calibration",
+		description:
+			"Summarize how the learner's own judgments have matched reality across recent teaching and self-study sessions: " +
+			"accuracy at each stated confidence, confident misses, \"I don't know\" answers, and \"I know it, but can't recall it\" " +
+			"answers with how many came back later in the same session. Derived from the records; a description of his judgment, not a score of his ability.",
+		parameters: listSessionsInput,
+		execute: serverExecute("list_calibration", listSessionsInput, async (): Promise<string> => formatCalibration(calibrationFromStore(chatStore))),
 	};
 }
 

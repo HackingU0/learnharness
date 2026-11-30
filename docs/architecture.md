@@ -21,7 +21,7 @@ LearnHarness 是一个带有 Electron 桌面宿主的 Next.js 应用。服务器
 
 ## 对话与回合
 
-**对话**是一个持久的 `ChatRecord`，包含原生的 `LhMessage[]`、设置、可选的学习计划和用量日志。缺少 `kind` 表示教学；`practice` 则选择练习智能体。**引擎**是解析后的 Pi 模型、流函数和思考级别。应用层的**回合**会根据已保存的历史构建一个全新的原生 Pi `Agent`；它可以进行多次模型调用并执行工具。它不是一个 HTTP 连接，也不是单次生成。
+**对话**是一个持久的 `ChatRecord`，包含原生的 `LhMessage[]`、设置、可选的学习计划和用量日志。缺少 `kind` 表示教学；`practice` 选择练习智能体；`self-study` 选择自学教练（没有摸底，阶段从规划开始）。**引擎**是解析后的 Pi 模型、流函数和思考级别。应用层的**回合**会根据已保存的历史构建一个全新的原生 Pi `Agent`；它可以进行多次模型调用并执行工具。它不是一个 HTTP 连接，也不是单次生成。
 
 ```mermaid
 flowchart LR
@@ -71,8 +71,9 @@ Pi 在构建时注入系统提示词/工具；这条合成的系统消息不会�
 
 | 智能体 | 交互 | 其他工具 |
 | --- | --- | --- |
-| 摸底（Prober） | `probe` 或 `recall`、`ask_user_question`、`probe_done` | 只读文件、调研/PDF 派发；受开关控制的图谱读取工具 |
-| 老师（Teacher） | `quiz` 或 `explain`、`ask_user_question`、`plan_init` | 只读文件、调研/PDF/互动演示/图示派发；`show_image`、`python`（受开关控制，默认开启） |
+| 摸底（Prober） | `probe` 或 `recall`（自由作答时另有 `grade_recall`）、`ask_user_question`、`probe_done` | 只读文件、调研/PDF 派发；受开关控制的图谱读取工具 |
+| 老师（Teacher） | `quiz` 或 `explain`（自由作答时另有 `grade_recall`）、`ask_user_question`、`plan_init` | 只读文件、调研/PDF/互动演示/图示派发；`show_image`、`python`（受开关控制，默认开启） |
+| 自学教练（Self-study） | `quiz` 或 `explain`（自由作答时另有 `grade_recall`）、`ask_user_question`、`plan_init` | 与老师相同的其他工具；受开关控制的图谱读取工具和 `list_calibration` |
 | 练习智能体（Practitioner） | `problem`、`conclude` | 只读文件、调研/PDF 派发；`python`（受开关控制，仅私下核对、不展示图）；受开关控制的图谱读取工具 |
 
 交互机制的选择、设置开关和就绪状态会影响工具是否可用。练习的辅助工具独立于教学开关单独组合。Claude 系列的智能体可以获得 `send_to_user`。参数修复先于语义校验；无效调用会返回模型可以据此纠正的错误。

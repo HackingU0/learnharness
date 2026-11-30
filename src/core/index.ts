@@ -112,3 +112,4 @@ export type * from "./plugin-ui.ts";
 export type * from "./plugin-tree.ts";
 export * from "./plugin-agents.ts";
 export * from "./i18n.ts";
+export * from "./open-gaps.ts";

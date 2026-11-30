@@ -434,3 +434,15 @@ describe("practice prompt composition (own directory + the formatting appendix)"
 		assert.ok(allSegmentPaths().includes("practice/10-doctrine.md"));
 	});
 });
+
+describe("self-study prompt (2026-11)", () => {
+	it("composes its own base and doctrine plus every shared fragment — no teaching base, no teacher or prober doctrine", () => {
+		const prompt = composeInstructions("self-study");
+		assert.match(prompt, /running a self-study session/);
+		assert.match(prompt, /# The self-study loop/);
+		assert.match(prompt, /## Formatting/);
+		assert.doesNotMatch(prompt, /# The probe|# The plan\b|# The practice session/);
+		assert.ok(prompt.indexOf("running a self-study session") < prompt.indexOf("# The self-study loop"), "base precedes doctrine");
+		assert.ok(allSegmentPaths().includes("self-study/10-doctrine.md"), "editable in Settings");
+	});
+});
