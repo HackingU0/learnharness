@@ -416,3 +416,20 @@ describe("the claude-code provider (native CLI authentication, no LearnHarness k
 		}, false);
 	});
 });
+
+describe("Gemini 4 endpoints (bundled catalog)", () => {
+	it("resolve to engines and list in the picker behind the Google key", () => {
+		const saved = process.env.GEMINI_API_KEY;
+		process.env.GEMINI_API_KEY = "test-gemini-4-catalog";
+		try {
+			const listed = modelCatalog().models.filter((m) => m.provider === "google").map((m) => m.id);
+			for (const id of ["gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon"]) {
+				assert.ok(listed.includes(id), id);
+				assert.equal(piEngineForSpec({ provider: "google", id }).model.id, id);
+			}
+		} finally {
+			if (saved === undefined) delete process.env.GEMINI_API_KEY;
+			else process.env.GEMINI_API_KEY = saved;
+		}
+	});
+});

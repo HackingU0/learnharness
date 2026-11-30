@@ -19,7 +19,10 @@
  */
 
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { after, describe, it } from "node:test";
 import { AUTH_PROVIDER_KEYS, isProviderEnvVar } from "../src/core/auth-keys.ts";
 import { builtinProviders } from "../node_modules/@earendil-works/pi-ai/dist/providers/all.js";
 import { findEnvKeys } from "../node_modules/@earendil-works/pi-ai/dist/env-api-keys.js";
@@ -46,14 +49,14 @@ const truthyEnv = new Proxy({} as Record<string, string>, {
 
 /** The truth, derived from pi-ai at test time. */
 function deriveProviders() {
-	const rows: Array<{ id: string; envVar: string; label: string }> = [];
+	const rows: Array<{ id: string; envVar: string; fallbackEnvVars: string[]; label: string }> = [];
 	for (const p of builtinProviders()) {
 		const keys = findEnvKeys(p.id, truthyEnv);
 		if (!keys || EXCLUDED_PROVIDERS.has(p.id)) continue;
 		const first = keys[0];
 		if (!first) continue; // unreachable with the truthy proxy — satisfies the checker
 		const envVar = p.id === "anthropic" ? "ANTHROPIC_API_KEY" : first;
-		rows.push({ id: p.id, envVar, label: p.name });
+		rows.push({ id: p.id, envVar, fallbackEnvVars: p.id === "anthropic" ? [] : keys.slice(1), label: p.name });
 	}
 	rows.sort((a, b) => a.id.localeCompare(b.id));
 	return rows;
@@ -64,8 +67,8 @@ describe("AUTH_PROVIDER_KEYS — the no-drift pin against pi-ai", () => {
 		const truth = deriveProviders();
 		const mine = [...AUTH_PROVIDER_KEYS].sort((a, b) => a.id.localeCompare(b.id));
 		assert.deepEqual(
-			mine.map((p) => [p.id, p.envVar, p.label]),
-			truth.map((p) => [p.id, p.envVar, p.label]),
+			mine.map((p) => [p.id, p.envVar, p.fallbackEnvVars ?? [], p.label]),
+			truth.map((p) => [p.id, p.envVar, p.fallbackEnvVars, p.label]),
 			"pi-ai's provider env-key table changed — regenerate AUTH_PROVIDER_KEYS (src/core/auth-keys.ts) from the derivation in this test",
 		);
 	});
@@ -74,7 +77,7 @@ describe("AUTH_PROVIDER_KEYS — the no-drift pin against pi-ai", () => {
 		const ids = new Set(AUTH_PROVIDER_KEYS.map((p) => p.id));
 		for (const excluded of EXCLUDED_PROVIDERS) assert.ok(!ids.has(excluded), `${excluded} must not be listed`);
 		for (const p of AUTH_PROVIDER_KEYS) {
-			assert.ok(!ANTHROPIC_ALTERNATES.includes(p.envVar), `${p.envVar} must not appear`);
+			for (const envVar of [p.envVar, ...(p.fallbackEnvVars ?? [])]) assert.ok(!ANTHROPIC_ALTERNATES.includes(envVar), `${envVar} must not appear`);
 		}
 	});
 
@@ -88,5 +91,30 @@ describe("AUTH_PROVIDER_KEYS — the no-drift pin against pi-ai", () => {
 		for (const p of AUTH_PROVIDER_KEYS) assert.ok(isProviderEnvVar(p.envVar), `${p.envVar} is a provider var`);
 		assert.ok(!isProviderEnvVar("OPENROUTER_API_KEYS"), "typo'd name is not one");
 		assert.ok(!isProviderEnvVar("DEEPGRAM_API_KEY"), "curated ≠ provider — separate surfaces");
+	});
+});
+
+describe("legacy fallback env vars", () => {
+	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "lh-legacy-keys-"));
+	process.env.LH_DATA_DIR = tmp;
+	process.env.LH_AUTH_FILE = path.join(tmp, "auth.json");
+	after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+	it("a legacy-only key counts as present at admission and in the picker, and stays writable", async () => {
+		for (const p of AUTH_PROVIDER_KEYS) {
+			for (const envVar of [p.envVar, ...(p.fallbackEnvVars ?? [])]) delete process.env[envVar];
+		}
+		const { providerKeyPresent, isWritableAuthKey } = await import("../src/server/keys.ts");
+		const { catalogProviders } = await import("../src/server/model-catalog.ts");
+		const present = () => catalogProviders().filter((p) => p.id.startsWith("qwen-") && p.keyPresent).map((p) => p.id);
+		assert.equal(providerKeyPresent("qwen-token-plan"), false);
+		process.env.QWEN_TOKEN_PLAN_API_KEY = "legacy-throwaway-key";
+		try {
+			assert.equal(providerKeyPresent("qwen-token-plan"), true);
+			assert.equal(providerKeyPresent("qwen-token-plan-individual"), true);
+			assert.equal(providerKeyPresent("qwen-token-plan-cn"), false);
+			assert.deepEqual(present(), ["qwen-token-plan", "qwen-token-plan-individual"]);
+			assert.ok(isWritableAuthKey("QWEN_TOKEN_PLAN_API_KEY"));
+		} finally { delete process.env.QWEN_TOKEN_PLAN_API_KEY; }
 	});
 });

@@ -30,6 +30,7 @@ import {
 	CUSTOM_MODEL_DEFAULT_MAX_TOKENS,
 	CUSTOM_PROVIDER,
 	normalizeBaseUrl,
+	providerEnvVars,
 	type AuthKeyStatus,
 	type CustomModel,
 	type CustomModelOverride,
@@ -50,6 +51,7 @@ import { tr } from "@/src/core";
 export interface ProviderKeyInfo {
 	id: string;
 	envVar: string;
+	fallbackEnvVars?: readonly string[];
 	label: string;
 }
 
@@ -111,7 +113,7 @@ export function classifyKeys(
 } {
 	const byId = new Map(statuses.map((s) => [s.id, s]));
 	const isTool = (id: string) => (TOOL_IDS as readonly string[]).includes(id);
-	const providerEnv = new Set((providers ?? []).map((p) => p.envVar));
+	const providerEnv = new Set((providers ?? []).flatMap(providerEnvVars));
 	const synth = (id: string): AuthKeyStatus => ({
 		id,
 		info: null,
@@ -138,7 +140,7 @@ export function classifyKeys(
 		providerRows,
 		toolRows: TOOL_IDS.map((id) => byId.get(id) ?? synth(id)),
 		unknownRows,
-		addable: (providers ?? []).filter((p) => !byId.has(p.envVar)),
+		addable: (providers ?? []).filter((p) => !providerEnvVars(p).some((envVar) => byId.has(envVar))),
 	};
 }
 

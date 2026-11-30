@@ -9,7 +9,7 @@ import { setModelCatalogOverlay } from "../agent/models.ts";
 import { AUTH_PROVIDER_KEYS } from "../core/auth-keys.ts";
 import type { ModelCatalogRefreshOutcome } from "../core/contracts/models.ts";
 import { writeFileAtomicSync } from "../store/atomic-write.ts";
-import { keyValue } from "./keys.ts";
+import { providerRowKeyPresent } from "./keys.ts";
 import { readBoundedJson } from "./custom-provider-body.ts";
 
 const FILE = path.join(/* turbopackIgnore: true */ PATHS.data, "model-catalog.json");
@@ -59,7 +59,7 @@ const rowSchema = z.object({
 	maxTokens: tokens,
 });
 
-// Pi 1.5.2 wire flags, per transport. Unknown behavior fails closed; the
+// Pi 1.7.0 wire flags, per transport. Unknown behavior fails closed; the
 // descriptors below are bounded values, never arbitrary request arguments.
 const flag = z.boolean().optional();
 const sessionAffinity = z.enum(["openai", "openai-nosession", "openrouter"]).optional();
@@ -94,7 +94,8 @@ const anthropicCompat = z.strictObject({
 	allowEmptySignature: flag, supportsStrictTools: flag, supportsMidConvoEffort: flag,
 	supportsMidConvoSystemMessages: flag, supportsMidConvoToolChanges: flag, supportsMessageThreads: flag,
 });
-const mistralCompat = z.strictObject({ supportsMidConvoSystemMessages: flag });
+const mistralCompat = z.strictObject({ supportsMidConvoSystemMessages: flag, supportsStrictMode: flag });
+const googleCompat = z.strictObject({ supportsStrictMode: flag });
 const noCompat = z.strictObject({});
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -133,6 +134,7 @@ function checkedCompat(api: Api, baselines: readonly Model<Api>[], raw: unknown)
 			if (api === "openai-responses") return responsesCompat.parse(claims);
 			if (api === "anthropic-messages") return anthropicCompat.parse(claims);
 			if (api === "mistral-conversations") return mistralCompat.parse(claims);
+			if (api === "google-generative-ai" || api === "google-vertex") return googleCompat.parse(claims);
 			noCompat.parse(claims);
 			return undefined;
 	}
@@ -215,7 +217,7 @@ async function fetchShard(provider: string, signal: AbortSignal): Promise<Model<
 }
 
 async function refresh(state: State): Promise<ModelCatalogRefreshOutcome> {
-	const configured = AUTH_PROVIDER_KEYS.filter(({ id, envVar }) => builtins.has(id) && keyValue(envVar) !== undefined);
+	const configured = AUTH_PROVIDER_KEYS.filter((p) => builtins.has(p.id) && providerRowKeyPresent(p));
 	if (!configured.length) return "no-providers";
 	const controller = new AbortController();
 	const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);

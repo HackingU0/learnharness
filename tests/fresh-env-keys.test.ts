@@ -39,6 +39,7 @@ for (const varName of [
 	"OLLAMA_API_KEY",
 	"OPENAI_API_KEY",
 	"ZAI_API_KEY",
+	"QWEN_TOKEN_PLAN_API_KEY",
 ]) {
 	delete process.env[varName];
 }
@@ -56,6 +57,7 @@ fs.writeFileSync(AUTH, JSON.stringify({ OPENAI_API_KEY: "sk-file-fresh-file-fres
 //    switch the FILE value must win, and the env copy must be deleted)
 process.env.OPENROUTER_API_KEY = "sk-or-env-env-env";
 process.env.OPENAI_API_KEY = "sk-openai-env-env-env";
+process.env.QWEN_TOKEN_PLAN_API_KEY = "legacy-env-env-env";
 
 // THE SWITCH — set before first import (exactly how the launcher boots).
 process.env.LH_IGNORE_ENV_KEYS = "1";
@@ -141,5 +143,11 @@ describe("the fresh-user switch (boot under LH_IGNORE_ENV_KEYS=1)", () => {
 		initAuthEnv();
 		assert.equal(process.env.OPENROUTER_API_KEY, undefined, "a reintroduced env key is re-deleted");
 		assert.equal(process.env.OPENAI_API_KEY, "sk-file-fresh-file-fresh", "the file reflection survives re-init");
+	});
+});
+
+describe("legacy fallback vars are managed names", () => {
+	it("the switch deletes an env-only legacy key too", () => {
+		assert.equal(process.env.QWEN_TOKEN_PLAN_API_KEY, undefined);
 	});
 });

@@ -206,3 +206,25 @@ test("wire behavior survives validated refresh and offline restore; mixed shard 
 	fs.writeFileSync(snapshot, "invalid json");
 	assert.deepEqual(startupModels(scratch), [null, null, null]);
 });
+
+test("a Google feed row carrying a 1.7.0 compat flag refreshes", async (t) => {
+	for (const key of AUTH_PROVIDER_ENV_VARS) delete process.env[key];
+	process.env.GEMINI_API_KEY = "synthetic-google-test-key";
+	const google = {
+		...row, id: "test-google-wire", provider: "google", api: "google-generative-ai",
+		baseUrl: "https://generativelanguage.googleapis.com/v1beta", compat: { supportsStrictMode: true },
+	};
+	t.mock.method(globalThis, "fetch", async () => Response.json([google]));
+	assert.equal(await refreshModelCatalog(), "updated");
+	assert.deepEqual(piModels().getModel("google", google.id)?.compat, google.compat);
+});
+
+test("a legacy-only provider key still gets its shard refreshed", async (t) => {
+	for (const key of [...AUTH_PROVIDER_ENV_VARS, "QWEN_TOKEN_PLAN_CN_API_KEY"]) delete process.env[key];
+	process.env.QWEN_TOKEN_PLAN_CN_API_KEY = "synthetic-qwen-legacy-key";
+	t.after(() => { delete process.env.QWEN_TOKEN_PLAN_CN_API_KEY; });
+	const requested: string[] = [];
+	t.mock.method(globalThis, "fetch", async (input: URL) => { requested.push(input.pathname); return Response.json([]); });
+	assert.equal(await refreshModelCatalog(), "unchanged");
+	assert.deepEqual(requested.sort(), ["/api/models/providers/qwen-token-plan-cn", "/api/models/providers/qwen-token-plan-individual-cn"]);
+});

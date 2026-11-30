@@ -1,5 +1,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import type { Model } from "@earendil-works/pi-ai";
+import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
 import { piModels } from "../src/agent/models.ts";
 import { refreshConnectionCatalog } from "../src/server/model-catalog.ts";
 import { refreshChatGPTModels, chatGPTModels, chatGPTStatus, chatGPTScope, chatGPTScopeCurrent, chatGPTLease, chatGPTAbortController } from "../src/agent/chatgpt-bridge.ts";
@@ -55,11 +57,43 @@ test("account-offered GPT-6.1 Terra resolves from the bundled Responses catalog"
  const refresh = refreshConnectionCatalog("chatgpt");
  reply(pending.at(-1), { ...value("B", 9, "B", 3), models: [
   { id: "gpt-6.1-terra", name: "GPT-6.1 Terra (account)" },
-  { id: "not-in-the-bundled-catalog", name: "Unsupported" },
  ] });
  await refresh;
  assert.deepEqual(chatGPTModels().map(({ provider, id, name, api, cost }) => ({ provider, id, name, api, cost })), [{
   provider: "chatgpt", id: "gpt-6.1-terra", name: "GPT-6.1 Terra (account)", api: "openai-responses",
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
  }]);
+});
+test("unlisted account slugs are kept with the nearest sibling's metadata, in account order", async () => {
+ const refresh = refreshConnectionCatalog("chatgpt");
+ reply(pending.at(-1), { ...value("B", 10, "B", 3), models: [
+  { id: "gpt-9-foo", name: "GPT-9 Foo (account)" },
+  { id: "gpt-6.1-terra", name: "GPT-6.1 Terra (account)" },
+  { id: "gpt-6.1-terra-next", name: "Terra Next (account)" },
+ ] });
+ await refresh;
+ assert.deepEqual(chatGPTModels().map((m) => [m.id, m.name]), [["gpt-9-foo", "GPT-9 Foo (account)"], ["gpt-6.1-terra", "GPT-6.1 Terra (account)"], ["gpt-6.1-terra-next", "Terra Next (account)"]]);
+ const metadata = (m: Model<any>) => [m.reasoning, m.thinkingLevelMap, m.input, m.contextWindow, m.maxTokens, m.compat];
+ const bundled = (id: string) => piModels().getModel("openai", id)!;
+ const [unrelated, exact, near] = chatGPTModels();
+ assert.deepEqual(metadata(unrelated!), metadata(bundled("gpt-6.2-astra")));
+ assert.deepEqual(metadata(exact!), metadata(bundled("gpt-6.1-terra")));
+ assert.deepEqual(metadata(near!), metadata(bundled("gpt-6.1-terra")));
+ for (const m of chatGPTModels()) assert.deepEqual([m.provider, m.headers, m.samplingParams, m.cost], ["chatgpt", undefined, undefined, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }]);
+});
+test("the nearest sibling is chosen by hyphen segments, not raw characters", async () => {
+ const supported = [
+  ...piModels().getModels("openai").filter((m) => m.api === "openai-responses"),
+  ...getBuiltinModels("openai-codex").map((m) => ({ ...m, api: "openai-responses", provider: "openai" })),
+ ].map((m, i) => ({ ...m, contextWindow: i + 1 })) as Model<"openai-responses">[];
+ const ids = ["gpt-6.2-astra-codex", "gpt-5.4-codex", "gpt-6.10", "codex-mini-latest"];
+ const refresh = refreshChatGPTModels(supported);
+ reply(pending.at(-1), { ...value("B", 11, "B", 3), models: ids.map((id) => ({ id, name: id })) });
+ await refresh;
+ assert.deepEqual(chatGPTModels().map((m) => [m.id, supported[m.contextWindow - 1]!.id]), [
+  ["gpt-6.2-astra-codex", "gpt-6.2-astra"],
+  ["gpt-5.4-codex", "gpt-5.4"],
+  ["gpt-6.10", "gpt-6.2-astra"],
+  ["codex-mini-latest", "gpt-6.2-astra"],
+ ]);
 });

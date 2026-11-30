@@ -111,7 +111,14 @@ export async function chatGPTDenial(scope: AdmissionScope | undefined, controlle
  if (controller.signal.reason === "all" || !chatGPTScopeCurrent(scope)) return "all";
  return !chatGPTBackgroundAllowed() ? "background" : "other";
 }
-/** Preserve account order; unknown capabilities/windows are never fabricated. */
+const segments = (id: string) => id.split("-");
+const sharedSegments = (a: string, b: string) => { const x = segments(a), y = segments(b); let i = 0; while (i < x.length && x[i] === y[i]) i++; return i; };
+const gptVersion = (id: string) => Number(/^gpt-(\d+(?:\.\d+)?)/.exec(id)?.[1] ?? 0);
+/** Most shared leading id segments; ties go to the newest GPT version, then the fewest segments, then catalog order. */
+function nearestSibling(models: Model<"openai-responses">[], id: string): Model<"openai-responses"> | undefined {
+ return models.reduce<Model<"openai-responses"> | undefined>((best, m) => !best || (sharedSegments(m.id, id) - sharedSegments(best.id, id) || gptVersion(m.id) - gptVersion(best.id) || segments(best.id).length - segments(m.id).length) > 0 ? m : best, undefined);
+}
+/** Keep every account model in account order, using exact metadata or the nearest sibling's. */
 export async function refreshChatGPTModels(supported: Model<"openai-responses">[]): Promise<void> {
  const state = bridge();
  if (!runtimeConnected()) { clearCatalog(state); return; }
@@ -123,8 +130,8 @@ export async function refreshChatGPTModels(supported: Model<"openai-responses">[
   if (value.epoch !== state.stamp.epoch || value.authorityRevision !== state.stamp.authorityRevision || value.accountId !== state.status.activeId || !chatGPTConnected()) return;
   state.catalogAccount = value.accountId;
   state.models = value.models.flatMap((entry) => {
-   const known = supported.find((m) => m.id === entry.id && m.api === "openai-responses");
-   return known ? [{ ...known, provider: "chatgpt", name: entry.name, headers: undefined, samplingParams: undefined, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] : [];
+   const known = supported.find((m) => m.id === entry.id) ?? nearestSibling(supported, entry.id);
+   return known ? [{ ...known, id: entry.id, provider: "chatgpt", name: entry.name, headers: undefined, samplingParams: undefined, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] : [];
   });
  } catch { if (sequence === state.catalogRequest) clearCatalog(state); }
 }
