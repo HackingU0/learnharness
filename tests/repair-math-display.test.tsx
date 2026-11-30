@@ -49,6 +49,22 @@ function assertMath(html: string, expected = [tex], glyphs = ["∇", "∈", "×"
 	for (const glyph of glyphs) assert.ok(actual.glyphs.includes(glyph), `rendered glyph ${glyph}`);
 }
 
+describe("inline control-space recovery", () => {
+	it("heals \\\\ + space inline only with other over-escape evidence", () => {
+		const fix = healOverescapedCommands;
+		assert.equal(fix(String.raw`slope $0.50\\ \\text{M}^{-1}\\text{s}^{-1}$. $[\\text{A}]_0 = 0.20\\ \\text{M}$.`),
+			String.raw`slope $0.50\ \text{M}^{-1}\text{s}^{-1}$. $[\text{A}]_0 = 0.20\ \text{M}$.`);
+		assert.equal(fix(String.raw`$10\\ \text{s}$`), String.raw`$10\\ \text{s}$`);
+		assert.equal(fix("$$\na \\\\ \\\\text{b}\n$$"), "$$\na \\\\ \\text{b}\n$$");
+		assert.equal(fix(String.raw`$\\text{x} \begin{pmatrix} a \\ b \end{pmatrix}$`),
+			String.raw`$\text{x} \begin{pmatrix} a \\ b \end{pmatrix}$`);
+		// sol audit: one-line $$ stays display; a trailing pair is not a control space.
+		assert.equal(fix(String.raw`$$a\\ b+\\alpha$$`), String.raw`$$a\\ b+\alpha$$`);
+		assert.equal(fix(String.raw`\(\\alpha a\\ \)`), String.raw`\(\alpha a\\ \)`);
+		assert.equal(fix(String.raw`\(\\alpha a\\ b\)`), String.raw`\(\alpha a\ b\)`);
+	});
+});
+
 describe("repairMathForDisplay — the existing composition, unchanged", () => {
 	const unchanged = [
 		clean,

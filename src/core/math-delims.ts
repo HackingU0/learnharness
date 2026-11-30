@@ -96,11 +96,13 @@ const commandSymbol = /[,;:!|{}%]/;
 
 /** Decode prefixes and row separators according to ORIGINAL TeX context.
  * A native pair is literal; an encoded pair supplies a factor, so an encoded
- * four-backslash row becomes TWO, never a command prefix. Unknown commands
- * without that structural evidence are left alone. */
-function recoverCommandRuns(inner: string, display: boolean): string {
+ * four-backslash row becomes TWO, never a command prefix. In `$`/`\(` math
+ * only, `\\`+space (not trailing) becomes a control space, and only when the
+ * span had other recovery. Unknown commands without that structural evidence
+ * are left alone. */
+function recoverCommandRuns(inner: string, display: boolean, inline: boolean): string {
 	const ranges = texRanges(inner);
-	const recovered = inner.replace(/\\+/g, (run: string, offset: number) => {
+	const recover = (controlSpace: boolean) => inner.replace(/\\+/g, (run: string, offset: number) => {
 		const contexts = ranges.filter(r => offset >= r.start && offset < r.end);
 		if (contexts.some(r => r.kind === "row" || r.kind === "comment") || run.length % 2 !== 0) return run;
 		const next = inner[offset + run.length] ?? "";
@@ -115,17 +117,25 @@ function recoverCommandRuns(inner: string, display: boolean): string {
 		}
 		if (next === "%") return numericPercentEscape(inner, offset + run.length) ? "\\" : run;
 		if (word) return word.length > 1 && knownTexCommand(word) ? "\\" : run;
+		if (controlSpace && next === " " && run.length === 2 && /\S/.test(inner.slice(offset + 3))) return "\\";
 		return next && commandSymbol.test(next) ? "\\" : run;
 	});
 	// Structural evidence is primary (parse success cannot prove row
 	// preservation). As an additional guard, never turn parseable source into
 	// a parse failure through partial command recovery.
-	if (recovered !== inner && !canParseTex(recovered, display) && canParseTex(inner, display)) return inner;
-	return recovered;
+	const safe = (s: string) => s === inner || canParseTex(s, display) || !canParseTex(inner, display);
+	let recovered = recover(false);
+	if (recovered !== inner && inline) {
+		const spaced = recover(true);
+		if (safe(spaced)) recovered = spaced;
+	}
+	return safe(recovered) ? recovered : inner;
 }
 
 export function healOverescapedCommands(text: string): string {
-	return text.includes("\\\\") ? mapMathContent(text, recoverCommandRuns) : text;
+	if (!text.includes("\\\\")) return text;
+	return readContentSpans(text).map(span => span.kind !== "math" ? span.raw
+		: span.open + recoverCommandRuns(span.body, span.display, span.open === "$" || span.open === "\\(") + span.close).join("");
 }
 
 /** Presentation-only, language-independent recovery. Shape parsing, saved
